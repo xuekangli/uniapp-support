@@ -1,0 +1,80 @@
+{
+  "properties": {
+    "packageManager": {
+      "type": "string",
+      "title": "命令行项目用哪个工具运行？",
+      "description": "用 HBuilderX 创建的项目可以跳过。命令行项目会自动选择 npm、pnpm 或 Yarn，团队指定工具时再改。",
+      "enum": [
+        "auto",
+        "npm",
+        "pnpm",
+        "yarn"
+      ],
+      "enumOptions": [
+        {
+          "value": "auto",
+          "label": "自动识别"
+        },
+        {
+          "value": "npm",
+          "label": "npm"
+        },
+        {
+          "value": "pnpm",
+          "label": "pnpm"
+        },
+        {
+          "value": "yarn",
+          "label": "Yarn"
+        }
+      ],
+      "default": "auto"
+    },
+    "webBrowser": {
+      "type": "string",
+      "title": "用哪个浏览器预览网页（H5）？",
+      "description": "用 HBuilderX 创建的项目会沿用 HBuilderX 的选择。想用 Edge 或 Chrome 预览时再改。",
+      "enum": [
+        "auto",
+        "Built",
+        "Chrome",
+        "Edge",
+        "Firefox",
+        "Safari"
+      ],
+      "enumOptions": [
+        {
+          "value": "auto",
+          "label": "使用 HBuilderX 默认设置"
+        },
+        {
+          "value": "Built",
+          "label": "HBuilderX 内置浏览器"
+        },
+        {
+          "value": "Chrome",
+          "label": "Google Chrome"
+        },
+        {
+          "value": "Edge",
+          "label": "Microsoft Edge"
+        },
+        {
+          "value": "Firefox",
+          "label": "Firefox"
+        },
+        {
+          "value": "Safari",
+          "label": "Safari（macOS）"
+        }
+      ],
+      "default": "auto"
+    },
+    "androidDevice": {
+      "type": "string",
+      "title": "每次都运行到同一台安卓设备（可留空）",
+      "description": "通常留空。只连一台手机或模拟器时会自动选中，连接多台时会让你选。要固定一台才填写它的设备序列号。",
+      "default": ""
+    }
+  }
+}

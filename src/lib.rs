@@ -1,8 +1,9 @@
 //! uni-app 工程检测、运行前检查和 OpenIDEA 扩展入口。
 mod pages;
+mod setup;
 use openidea_plugin::{
-    Error, Invocation, NotificationLevel, PickItem, Plugin, PluginRunConfiguration, Project,
-    RunConfigurations, host, register_plugin,
+    Context, Error, Invocation, NotificationLevel, PickItem, Plugin, PluginRunConfiguration,
+    Project, RunConfigurations, host, register_plugin,
 };
 use serde_json::{Value, json};
 
@@ -16,7 +17,10 @@ const TARGETS: [(&str, &str); 6] = [
 ];
 
 #[derive(Default)]
-pub struct UniApp;
+pub struct UniApp {
+    // 宿主在授权变更后重建插件实例；保留本次激活时的实际授权。
+    grants: Vec<String>,
+}
 
 /// 保留脚本和包管理器，以便生成配置与实际点击运行时使用同一种识别规则。
 struct Layout {
@@ -65,7 +69,11 @@ impl Layout {
             .as_str()
             .and_then(|s| s.split('@').next())
             .filter(|s| !s.is_empty());
-        let manager = pm
+        let preference = host::setting_string("packageManager");
+        let manager = preference
+            .as_deref()
+            .filter(|v| matches!(*v, "npm" | "pnpm" | "yarn"))
+            .or(pm)
             .unwrap_or_else(|| {
                 if exists("pnpm-lock.yaml") {
                     "pnpm"
@@ -121,6 +129,15 @@ impl Layout {
             return Ok((self.manager.clone(), vec!["run".into(), script.into()]));
         }
         let mut args = vec![verb, platform, "--project", root];
+        let browser = host::setting_string("webBrowser");
+        if id == "uni-web" {
+            if let Some(browser) = browser
+                .as_deref()
+                .filter(|v| matches!(*v, "Built" | "Chrome" | "Edge" | "Firefox" | "Safari"))
+            {
+                args.extend(["--browser", browser]);
+            }
+        }
         if verb == "publish" {
             args.extend(match platform {
                 "web" => ["--webHosting", "false"],
@@ -169,8 +186,14 @@ fn hx_json(raw: &str) -> Option<Value> {
 
 /// 预检使用已授权的固定程序，长时间运行的编译器始终交给 IDE 的 Run 窗口管理。
 fn hx(project: &Project, args: &[&str]) -> Result<String, Error> {
-    let result=project.run_process("hbuilderx-cli",&args.iter().map(|s|s.to_string()).collect::<Vec<_>>(),None)
-        .map_err(|e|format!("HBuilderX CLI 调用失败。请在插件权限里为 hbuilderx-cli 选择 HBuilderX 的 cli.exe。{e}"))?;
+    let result = project.run_process("hbuilderx-cli",&args.iter().map(|s|s.to_string()).collect::<Vec<_>>(),None)
+        .map_err(|error| {
+            if setup::needs_executable(&error, "hbuilderx-cli") {
+                setup::permission_tip("请重新选择 HBuilderX 程序文件。在 HBuilderX 一行点“选择可执行文件…”，选择安装目录里的 cli.exe（macOS 选 Contents/MacOS/cli），然后重新运行。".into())
+            } else {
+                error
+            }
+        })?;
     let output = format!("{}\n{}", result.stdout, result.stderr);
     if result.status != Some(0) || output.contains("此功能需要先登录") {
         return Err(format!("HBuilderX：{}", output.trim()).into());
@@ -198,6 +221,13 @@ fn android_device(raw: &str) -> Result<String, Error> {
             Some(PickItem::new(key, d["name"].as_str().unwrap_or(key)).description(key))
         })
         .collect();
+    if let Some(preferred) = host::setting_string("androidDevice") {
+        let serial = preferred.trim();
+        if !serial.is_empty() {
+            return items.iter().find(|device| device.key == serial).map(|device| device.key.clone())
+                .ok_or_else(|| format!("首选 Android 设备 {serial} 未连接。请连接设备，或在 Uniapp Support → 高级设置清空设备序列号。").into());
+        }
+    }
     match items.as_slice() {
         [] => {
             Err("未发现可用 Android 设备。请启动模拟器或连接手机、打开 USB 调试并接受授权。".into())
@@ -208,6 +238,12 @@ fn android_device(raw: &str) -> Result<String, Error> {
 }
 
 impl Plugin for UniApp {
+    /// 记录 OpenIDEA 已核准的能力，无需运行外部程序探测权限。
+    fn activate(&mut self, ctx: &Context) -> Result<(), Error> {
+        self.grants.clone_from(&ctx.capabilities);
+        Ok(())
+    }
+
     /// 原生运行菜单与自定义配置共用此启动前检查。取消选择不会启动进程。
     fn run_command(
         &mut self,
@@ -215,6 +251,22 @@ impl Plugin for UniApp {
         ctx: &Invocation,
         arg: Option<&str>,
     ) -> Result<Option<String>, Error> {
+        if id == "setup" {
+            host::open_settings(Some("runtime"))?;
+            return Ok(None);
+        }
+        if matches!(id, "runtime-report" | "runtime-bind") {
+            return self.runtime_page_action(id, ctx);
+        }
+        if matches!(id, "tools" | "check-tools") {
+            // 保留早期版本的命令入口；原生设置页的检查独立执行。
+            host::reveal_view("environment")?;
+            return Ok(None);
+        }
+        if id == "permissions" {
+            host::open_permissions()?;
+            return Ok(None);
+        }
         let snap: Value = arg
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or(Value::Null);
@@ -233,6 +285,7 @@ impl Plugin for UniApp {
             if !project.exists(&format!("{wx_dir}/app.json"))? {
                 return Err(format!("请先运行微信小程序，等待生成 {wx_dir}/app.json。").into());
             }
+            self.require_tool("wechat-cli", "打开微信开发者工具")?;
             let wx_path = format!("{root}/{wx_dir}");
             host::open_terminal(
                 "微信开发者工具",
@@ -240,7 +293,7 @@ impl Plugin for UniApp {
                 &["open".into(), "--project".into(), wx_path.clone()],
             )
             .map_err(|e| {
-                format!("请为 wechat-cli 选择微信开发者工具的 cli.bat，或手动导入 {wx_path}。{e}")
+                setup::permission_tip(format!("请为 wechat-cli 选择微信开发者工具的 cli.bat（macOS 为 cli），或手动导入 {wx_path}。{e}"))
             })?;
             return Ok(None);
         }
@@ -255,6 +308,12 @@ impl Plugin for UniApp {
             .or(detected)
             .unwrap_or("uni-web");
         let (program, mut args) = layout.command(target, &root)?;
+        let title = TARGETS
+            .iter()
+            .find(|(id, _)| *id == target)
+            .map(|(_, title)| *title)
+            .unwrap_or(target);
+        self.require_tool(&program, title)?;
         if program == "hbuilderx-cli" {
             hx(&project, &["project", "open", "--path", &root])?;
             if target == "uni-android" {
@@ -310,6 +369,6 @@ impl Plugin for UniApp {
         ))
     }
 }
-register_plugin!(UniApp, run_configurations, language_features);
+register_plugin!(UniApp, run_configurations, language_features, views);
 #[cfg(test)]
 mod tests;

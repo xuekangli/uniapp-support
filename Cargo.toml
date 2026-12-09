@@ -1,6 +1,6 @@
 [package]
-name = "openidea-uniapp"
-version = "0.1.0"
+name = "uniapp-support"
+version = "0.1.7"
 edition = "2024"
 license = "MIT"
 publish = false

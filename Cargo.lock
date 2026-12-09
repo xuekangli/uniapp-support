@@ -111,15 +111,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "openidea-uniapp"
-version = "0.1.0"
-dependencies = [
- "jsonc-parser",
- "openidea-plugin",
- "serde_json",
-]
-
-[[package]]
 name = "prettyplease"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -205,6 +196,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "uniapp-support"
+version = "0.1.7"
+dependencies = [
+ "jsonc-parser",
+ "openidea-plugin",
+ "serde_json",
 ]
 
 [[package]]

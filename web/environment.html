@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Uniapp Support 运行环境</title>
+<style>
+body { margin: 20px; font: inherit; color: var(--openidea-fg); }
+label, select { display: block; }
+select, button { font: inherit; color: inherit; background: var(--openidea-bg); border: 1px solid var(--openidea-border); padding: 6px 10px; border-radius: 4px; }
+select { width: 100%; margin: 6px 0; }
+button { cursor: pointer; margin: 4px 6px 4px 0; }
+button:disabled { opacity: .5; cursor: default; }
+p { line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<label for="tools">要配置的工具</label>
+<select id="tools" disabled></select>
+<p id="help"></p>
+<button id="check" disabled>检查工具</button>
+<button id="choose" disabled>选择程序文件…</button>
+<p id="status" role="status" aria-live="polite">正在识别当前项目…</p>
+<script>
+const tools = document.querySelector("#tools");
+const help = document.querySelector("#help");
+const status = document.querySelector("#status");
+const check = document.querySelector("#check");
+const choose = document.querySelector("#choose");
+let sequence = 0;
+let timer;
+let items = [];
+
+// 所有反馈写入当前面板；宿主无响应时恢复重试入口。
+function setBusy(busy) {
+  tools.disabled = busy || !items.length;
+  choose.disabled = busy || !items.length;
+  check.disabled = busy;
+  check.textContent = items.length ? "检查工具" : "重新识别项目";
+}
+
+// 序号防止超时请求的迟到回复覆盖用户新选择的工具。
+function send(op) {
+  clearTimeout(timer);
+  const seq = ++sequence;
+  setBusy(true);
+  status.textContent = { load: "正在识别当前项目…", check: "正在检查 " + tools.selectedOptions[0]?.textContent + "…", choose: "正在打开授权页…" }[op];
+  timer = setTimeout(() => {
+    ++sequence;
+    status.textContent = "等待 OpenIDEA 响应超时。请重试。";
+    setBusy(false);
+  }, 12000);
+  openidea.postMessage(JSON.stringify({ op, tool: tools.value, seq }));
+}
+
+// 切换工具只更新本页说明，不运行程序。
+tools.onchange = () => {
+  help.textContent = items.find(item => item.id === tools.value)?.help || "";
+  status.textContent = "";
+};
+check.onclick = () => send(items.length ? "check" : "load");
+choose.onclick = () => send("choose");
+openidea.onMessage(raw => {
+  const reply = JSON.parse(raw);
+  if (reply.seq !== sequence) return;
+  clearTimeout(timer);
+  if (reply.tools) {
+    items = reply.tools;
+    tools.replaceChildren(...items.map(item => new Option(item.name, item.id)));
+    tools.onchange();
+  }
+  setBusy(false);
+  status.textContent = reply.message || "已选择当前项目的主要工具。";
+});
+send("load");
+</script>
+</html>
