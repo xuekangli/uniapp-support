@@ -1,0 +1,46 @@
+id = "lixuekang.uniapp"
+name = "uni-app"
+version = "0.1.0"
+description = "在 OpenIDEA 中运行和本地构建 uni-app，导航页面并插入 Vue 代码片段。"
+authors = ["lixuekang"]
+license = "MIT"
+categories = ["frameworks", "tools"]
+engines.openidea = "^1.21"
+wasm = "dist/plugin.wasm"
+
+[capabilities]
+required = ["project.read"]
+optional = ["process:hbuilderx-cli", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli"]
+
+[[contributes.runConfigurations]]
+files = ["pages.json", "src/pages.json"]
+
+[[contributes.runConfigTypes]]
+id = "target"
+label = "uni-app"
+web = "web/run.html"
+height = 120
+matchConfigPrefix = "uni-"
+prepareCommand = "prepare"
+
+[[contributes.commands]]
+id = "prepare"
+title = "uni-app：准备运行配置"
+when = "false"
+
+[[contributes.commands]]
+id = "wechat"
+title = "uni-app：在微信开发者工具打开开发产物"
+when = "workspaceContains:pages.json || workspaceContains:src/pages.json"
+
+[[contributes.menus]]
+menu = "tools"
+command = "wechat"
+
+[[contributes.providers]]
+kinds = ["document-links"]
+languages = ["json", "jsonc"]
+
+[[contributes.snippets]]
+language = "vue"
+path = "snippets/vue.json"

@@ -1,0 +1,26 @@
+{
+  "uni-app view": {
+    "prefix": "uni-view",
+    "body": "<view>${1:内容}</view>$0"
+  },
+  "uni-app text": {
+    "prefix": "uni-text",
+    "body": "<text>${1:文字}</text>$0"
+  },
+  "uni-app scroll-view": {
+    "prefix": "uni-scroll",
+    "body": [
+      "<scroll-view scroll-y>",
+      "  $0",
+      "</scroll-view>"
+    ]
+  },
+  "uni-app 条件编译": {
+    "prefix": "uni-ifdef",
+    "body": [
+      "<!-- #ifdef ${1:MP-WEIXIN} -->",
+      "$0",
+      "<!-- #endif -->"
+    ]
+  }
+}

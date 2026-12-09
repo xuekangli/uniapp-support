@@ -1,0 +1,6 @@
+/.local/
+/target/
+/dist/
+/release/
+*.key
+.env

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>uni-app 运行目标</title>
+<style>body{font:14px system-ui;color:inherit}select{font:inherit;margin-left:.5em}</style>
+<label>运行目标<select id="target">
+<option value="uni-web">运行 H5</option><option value="uni-weixin">运行微信小程序</option><option value="uni-android">运行 Android</option>
+<option value="uni-build-web">构建 Web 静态文件</option><option value="uni-build-weixin">构建微信小程序代码</option><option value="uni-build-android">构建 Android 本地资源</option></select></label>
+<script>
+const field = document.getElementById("target");
+const form = openidea.runConfig;
+// 自动配置以检测到的目标为初始值，手动创建的配置默认运行 H5。
+function show(config) {
+  field.value = config.params?.uniTarget || config.id?.split(":").pop() || "uni-web";
+  if (field.selectedIndex < 0) field.value = "uni-web";
+}
+form.onChange(show);
+Promise.resolve(form.get()).then(show);
+field.onchange = async () => {
+  const config = await form.get();
+  form.patch({params: {...config.params, uniTarget: field.value}});
+};
+</script></html>

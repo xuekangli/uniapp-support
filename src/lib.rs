@@ -1,0 +1,315 @@
+//! uni-app 工程检测、运行前检查和 OpenIDEA 扩展入口。
+mod pages;
+use openidea_plugin::{
+    Error, Invocation, NotificationLevel, PickItem, Plugin, PluginRunConfiguration, Project,
+    RunConfigurations, host, register_plugin,
+};
+use serde_json::{Value, json};
+
+const TARGETS: [(&str, &str); 6] = [
+    ("uni-web", "运行 H5"),
+    ("uni-weixin", "运行微信小程序"),
+    ("uni-android", "运行 Android"),
+    ("uni-build-web", "构建 Web 静态文件"),
+    ("uni-build-weixin", "构建微信小程序代码"),
+    ("uni-build-android", "构建 Android 本地资源"),
+];
+
+#[derive(Default)]
+pub struct UniApp;
+
+/// 保留脚本和包管理器，以便生成配置与实际点击运行时使用同一种识别规则。
+struct Layout {
+    cli: bool,
+    manager: String,
+    scripts: Value,
+}
+
+impl Layout {
+    /// HBuilderX 项目常有 npm 依赖，只有源码布局或 uni 脚本才能把它识别为 CLI 工程。
+    fn detect(project: &Project) -> Result<Self, Error> {
+        let exists = |path| project.exists(path).unwrap_or(false);
+        let in_src = exists("src/pages.json") && exists("src/manifest.json");
+        if !in_src
+            && !(exists("pages.json")
+                && exists("manifest.json")
+                && (exists("App.vue") || exists("App.nvue")))
+        {
+            return Err("当前目录不是 uni-app 工程，请打开包含项目配置的根目录。".into());
+        }
+        let pkg: Value = if exists("package.json") {
+            serde_json::from_str(
+                project
+                    .read_file("package.json")?
+                    .trim_start_matches('\u{feff}'),
+            )
+            .map_err(|e| format!("package.json 格式错误：{e}"))?
+        } else {
+            Value::Null
+        };
+        let scripts = pkg["scripts"].clone();
+        let uni_script = scripts.as_object().is_some_and(|scripts| {
+            scripts.keys().any(|k| {
+                matches!(
+                    k.as_str(),
+                    "dev:h5"
+                        | "build:h5"
+                        | "dev:mp-weixin"
+                        | "build:mp-weixin"
+                        | "build:app-plus"
+                        | "build:app"
+                )
+            })
+        });
+        let pm = pkg["packageManager"]
+            .as_str()
+            .and_then(|s| s.split('@').next())
+            .filter(|s| !s.is_empty());
+        let manager = pm
+            .unwrap_or_else(|| {
+                if exists("pnpm-lock.yaml") {
+                    "pnpm"
+                } else if exists("yarn.lock") {
+                    "yarn"
+                } else {
+                    "npm"
+                }
+            })
+            .to_owned();
+        Ok(Self {
+            cli: in_src || uni_script,
+            manager,
+            scripts,
+        })
+    }
+
+    /// 生成实际运行的参数数组。所有平台名、选项和脚本名均来自固定表。
+    fn command(&self, id: &str, root: &str) -> Result<(String, Vec<String>), Error> {
+        let (verb, platform, script) = match id {
+            "uni-web" => ("launch", "web", "dev:h5"),
+            "uni-weixin" => ("launch", "mp-weixin", "dev:mp-weixin"),
+            "uni-android" => ("launch", "app-android", ""),
+            "uni-build-web" => ("publish", "web", "build:h5"),
+            "uni-build-weixin" => ("publish", "mp-weixin", "build:mp-weixin"),
+            "uni-build-android" => (
+                "publish",
+                "app-android",
+                if self.scripts["build:app"].is_string() {
+                    "build:app"
+                } else {
+                    "build:app-plus"
+                },
+            ),
+            _ => return Err("未知 uni-app 运行目标。".into()),
+        };
+        if self.cli && !script.is_empty() {
+            if !matches!(self.manager.as_str(), "npm" | "pnpm" | "yarn") {
+                return Err(format!(
+                    "不支持 packageManager={}；首版支持 npm、pnpm、yarn。",
+                    self.manager
+                )
+                .into());
+            }
+            if !self.scripts[script].is_string() {
+                let missing = if id == "uni-build-android" {
+                    "build:app 或 build:app-plus"
+                } else {
+                    script
+                };
+                return Err(format!("package.json 缺少 scripts 中的 {missing}。").into());
+            }
+            return Ok((self.manager.clone(), vec!["run".into(), script.into()]));
+        }
+        let mut args = vec![verb, platform, "--project", root];
+        if verb == "publish" {
+            args.extend(match platform {
+                "web" => ["--webHosting", "false"],
+                "mp-weixin" => ["--upload", "false"],
+                _ => ["--type", "appResource"],
+            });
+        }
+        Ok((
+            "hbuilderx-cli".into(),
+            args.into_iter().map(String::from).collect(),
+        ))
+    }
+}
+
+impl RunConfigurations for UniApp {
+    /// 配置枚举只读项目文件；工具检查、导入、设备交互均延迟到启动时。
+    fn configurations(&mut self, root: &str) -> Vec<PluginRunConfiguration> {
+        let Some(layout) = host::project_of(root).and_then(|p| Layout::detect(&p).ok()) else {
+            return vec![];
+        };
+        TARGETS
+            .iter()
+            .map(|&(id, title)| {
+                // 保留缺脚本的目标，以便用户点击时得到具体错误。
+                let (program, args) = layout
+                    .command(id, root)
+                    .unwrap_or_else(|_| ("npm".into(), vec![]));
+                PluginRunConfiguration {
+                    id: id.into(),
+                    name: format!("uni-app · {title}"),
+                    program,
+                    args,
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+}
+
+/// HBuilderX 在 JSON 前附加时间戳，按行解析以免把编译日志误当数据。
+fn hx_json(raw: &str) -> Option<Value> {
+    raw.lines()
+        .rev()
+        .find_map(|line| serde_json::from_str(line.get(line.find('{')?..)?).ok())
+}
+
+/// 预检使用已授权的固定程序，长时间运行的编译器始终交给 IDE 的 Run 窗口管理。
+fn hx(project: &Project, args: &[&str]) -> Result<String, Error> {
+    let result=project.run_process("hbuilderx-cli",&args.iter().map(|s|s.to_string()).collect::<Vec<_>>(),None)
+        .map_err(|e|format!("HBuilderX CLI 调用失败。请在插件权限里为 hbuilderx-cli 选择 HBuilderX 的 cli.exe。{e}"))?;
+    let output = format!("{}\n{}", result.stdout, result.stderr);
+    if result.status != Some(0) || output.contains("此功能需要先登录") {
+        return Err(format!("HBuilderX：{}", output.trim()).into());
+    }
+    Ok(output)
+}
+
+/// HBuilderX 的设备列表含 udid 与显示名称，选择器只返回列表里的设备 ID。
+fn android_device(raw: &str) -> Result<String, Error> {
+    let data = hx_json(raw)
+        .ok_or("HBuilderX 未返回设备 JSON，请升级到支持 devices list --json true 的版本。")?;
+    if data["success"] != true {
+        return Err(data["error"]
+            .as_str()
+            .unwrap_or("无法读取 Android 设备列表。")
+            .into());
+    }
+    let devices = data["devices"]
+        .as_array()
+        .ok_or("HBuilderX 返回了无效设备列表。")?;
+    let items: Vec<_> = devices
+        .iter()
+        .filter_map(|d| {
+            let key = d["udid"].as_str().filter(|s| !s.is_empty())?;
+            Some(PickItem::new(key, d["name"].as_str().unwrap_or(key)).description(key))
+        })
+        .collect();
+    match items.as_slice() {
+        [] => {
+            Err("未发现可用 Android 设备。请启动模拟器或连接手机、打开 USB 调试并接受授权。".into())
+        }
+        [only] => Ok(only.key.clone()),
+        _ => host::pick("选择 Android 设备", &items)?.ok_or(Error::Cancelled),
+    }
+}
+
+impl Plugin for UniApp {
+    /// 原生运行菜单与自定义配置共用此启动前检查。取消选择不会启动进程。
+    fn run_command(
+        &mut self,
+        id: &str,
+        ctx: &Invocation,
+        arg: Option<&str>,
+    ) -> Result<Option<String>, Error> {
+        let snap: Value = arg
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or(Value::Null);
+        let project = ctx
+            .project()
+            .or_else(host::invoking_project)
+            .ok_or("请先打开 uni-app 工程。")?;
+        let root = project.root()?;
+        let layout = Layout::detect(&project)?;
+        let wx_dir = if layout.cli {
+            "dist/dev/mp-weixin"
+        } else {
+            "unpackage/dist/dev/mp-weixin"
+        };
+        if id == "wechat" {
+            if !project.exists(&format!("{wx_dir}/app.json"))? {
+                return Err(format!("请先运行微信小程序，等待生成 {wx_dir}/app.json。").into());
+            }
+            let wx_path = format!("{root}/{wx_dir}");
+            host::open_terminal(
+                "微信开发者工具",
+                "wechat-cli",
+                &["open".into(), "--project".into(), wx_path.clone()],
+            )
+            .map_err(|e| {
+                format!("请为 wechat-cli 选择微信开发者工具的 cli.bat，或手动导入 {wx_path}。{e}")
+            })?;
+            return Ok(None);
+        }
+        if id != "prepare" {
+            return Err(Error::NotFound(id.into()));
+        }
+        let detected = snap["id"]
+            .as_str()
+            .and_then(|id| id.strip_prefix("plugin:lixuekang.uniapp:"));
+        let target = snap["params"]["uniTarget"]
+            .as_str()
+            .or(detected)
+            .unwrap_or("uni-web");
+        let (program, mut args) = layout.command(target, &root)?;
+        if program == "hbuilderx-cli" {
+            hx(&project, &["project", "open", "--path", &root])?;
+            if target == "uni-android" {
+                let serial = android_device(&hx(
+                    &project,
+                    &["devices", "list", "--platform", "android", "--json", "true"],
+                )?)?;
+                args.extend(["--deviceId".into(), serial]);
+            }
+            if target == "uni-weixin" {
+                let check = hx(
+                    &project,
+                    &["launch", "devtools-check", "--platform", "mp-weixin"],
+                )?;
+                if !hx_json(&check).is_some_and(|data| data["succ"] == true) {
+                    args.extend(["--compile".into(), "true".into()]);
+                    host::notify(
+                        NotificationLevel::Warning,
+                        "微信开发者工具未配置",
+                        &format!("先编译，完成后手动导入 {root}/{wx_dir}"),
+                    );
+                }
+            }
+        } else if !project.exists("node_modules")? && !project.exists(".pnp.cjs")? {
+            return Err(format!("缺少项目依赖，请先在项目根目录执行 {program} install。").into());
+        }
+        if layout.cli && target == "uni-weixin" {
+            host::notify(
+                NotificationLevel::Info,
+                "微信小程序监听编译",
+                &format!("首次编译完成后，从工具菜单打开微信开发者工具，或导入 {root}/{wx_dir}。"),
+            );
+        }
+        // 发布前显示默认产物位置；自定义脚本的实际路径由编译器打印。
+        if target.starts_with("uni-build-") {
+            let output = match (layout.cli, target) {
+                (true, "uni-build-web") => "dist/build/h5",
+                (true, "uni-build-weixin") => "dist/build/mp-weixin",
+                (true, _) if layout.scripts["build:app"].is_string() => "dist/build/app",
+                (true, _) => "dist/build/app-plus",
+                (false, "uni-build-web") => "unpackage/dist/build/h5",
+                (false, "uni-build-weixin") => "unpackage/dist/build/mp-weixin",
+                (false, _) => "unpackage/resources",
+            };
+            host::notify(
+                NotificationLevel::Info,
+                "本地构建",
+                &format!("默认产物目录：{root}/{output}。以编译器输出为准。"),
+            );
+        }
+        Ok(Some(
+            json!({"command":program,"args":args,"cwd":root}).to_string(),
+        ))
+    }
+}
+register_plugin!(UniApp, run_configurations, language_features);
+#[cfg(test)]
+mod tests;
