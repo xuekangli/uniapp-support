@@ -2,9 +2,11 @@
 
 <img src="./icon.svg" alt="Uniapp Support 图标" width="64" height="64">
 
-Uniapp Support 让你在 OpenIDEA 中直接运行 uni-app 项目：在顶部选择 **H5、微信小程序或 Android**，即可启动项目并在 Run 窗口查看日志。它还能生成三端的本地发布资源，从 `pages.json` 跳到页面源码，并提供 Vue 代码片段。
+Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序和 Android。
 
-支持 HBuilderX 创建的传统 uni-app 工程，以及使用 Vue 2 或 Vue 3 的 uni-app CLI 工程。当前版本 **0.1.7** 以 **OpenIDEA 0.1.58**（插件 API 1.21）为基准，主要开发环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
+**0.1.8** 增加了 Vue 声明跳转和 249 个 uni API 的悬停帮助。打开工程后即可使用，运行工具按需配置。[查看 0.1.8 新功能](./CHANGELOG.md)
+
+兼容基准为 OpenIDEA 0.1.58（插件 API 1.21），主要验证环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
 
 ## 开始前需要什么
 
@@ -17,12 +19,12 @@ Uniapp Support 让你在 OpenIDEA 中直接运行 uni-app 项目：在顶部选�
 
 ## 安装插件并第一次运行 H5
 
-1. 准备安装包 `lixuekang.uniapp-0.1.7.oiplugin`。从 [GitHub Releases](https://github.com/xuekangli/uniapp-support/releases) 的 **Assets** 下载该文件和同名 `.sha256` 校验文件。如果只有源码，可按下文「开发与验证」生成安装包。
-2. 在 OpenIDEA 的 **设置 → 插件** 中，点齿轮 **管理插件 → 从插件包文件安装…**，选择下载好的 `.oiplugin`。
+1. 打开 **设置 → 插件 → 插件市场**，搜索 **Uniapp Support** 并安装。已安装的用户可在插件详情的 **新功能** 标签查看当前版本的变化。
+2. 如需安装指定版本，从 [GitHub Release v0.1.8](https://github.com/xuekangli/uniapp-support/releases/tag/v0.1.8) 下载 `lixuekang.uniapp-0.1.8.oiplugin` 和同名 `.sha256` 校验文件。在插件设置页点击齿轮，选择 **管理插件 → 从插件包文件安装…**。安装后即可使用编辑功能；首次运行 H5 时再继续后两步。
 3. 打开并信任 uni-app **项目根目录**。对源码位于 `src/` 的 CLI 工程，打开同时包含 `package.json` 和 `src/` 的目录。进入 **设置 → 插件 → Uniapp Support → 运行环境**，保留 **当前项目的主要工具**，点 **检查工具**。结果直接显示在按钮下方。
    - 显示需要绑定时，点同页的 **选择程序文件…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 选择安装目录里的 `cli.exe`。授权后回到运行环境再次检查。
    - OpenIDEA 0.1.58 的设置按钮只给校验提示提供页内文字位置，检查报告会使用这个位置和颜色。请以“检查通过”或“需要配置”的文字为准。包管理器、浏览器和固定安卓设备偏好在 **高级设置**。
-4. 关闭设置，在主窗口顶部选择 **uni-app · 运行 H5**，点击 ▶。等 Run 窗口显示编译完成，打开日志中的本地地址预览。修改页面后可在同一窗口观察重新编译，结束时点击停止。
+4. 关闭设置，在主窗口顶部选择 **Uniapp Support · 运行 H5**，点击 ▶。等 Run 窗口显示编译完成，打开日志中的本地地址预览。修改页面后可在同一窗口观察重新编译，结束时点击停止。
 
 ## 运行与本地构建
 
@@ -41,6 +43,14 @@ CLI 默认在 `dist/build/` 下生成生产产物，微信开发产物在 `dist/
 
 ## 编辑支持
 
+- **uni API 悬停帮助**。把鼠标停在 `uni.showToast` 的 `showToast` 上，即可查看官方方法签名、中文说明、常用参数，并点击「查看 uni.showToast 官方文档」。内置 249 个 API 的资料，支持 Vue 脚本块和 JS/TS 文件。悬停可离线使用，打开官网链接需要联网。[DCloud 官方示例](https://uniapp.dcloud.net.cn/api/ui/prompt.html#showtoast)
+- **跳转到组件源码**：在模板的开始或结束标签上按 Ctrl + 点击（macOS 使用 Cmd）。例如，`<ptms-home>` 会按 `components: { ptmsHome }` 的默认导入打开对应文件。支持注册别名、`<script setup>` 默认导入、`@/` 与相对路径指向的 `.vue` 或 `.nvue` 文件。也会读取工程根目录或源码目录的 `main.js`、`main.ts`，识别 Vue 2 的 `Vue.component('名称', 导入组件)`，以及 Vue 3 通过 `createApp` 或 `createSSRApp` 创建的应用上的同类注册。支持工程内的 easycom 自定义路径规则。启用自动扫描时，也支持 `components/标签名/标签名.vue` 和同名 `uni_modules` 模块的标准目录。
+- **模板和脚本中的声明跳转**。打开 uni-app 工程，按住 Ctrl 点击名字（macOS 用 Cmd），或执行 IDE 的「跳转到声明」。例如，点 `@click="NavChange"` 里的 `NavChange` 会跳到方法，点 `{{ form.count }}` 中的 `count` 会跳到 `data` 返回对象里的字段。安装插件即可使用这些跳转，工程可没有 `jsconfig.json`、`tsconfig.json`、`node_modules` 或额外的 Vue 类型文件。
+- **Vue 2 和 Vue 3**。支持 Options API 的 `props`、`data`、`computed`、`methods`、`inject`、`setup()` 返回对象、静态导入的默认 mixin 和 `extends`，以及 `<script setup>` 的变量、函数、导入、`defineProps` 运行时声明、类型字面量、本地接口和从工程内 TS 文件导入的接口或类型别名。循环、插槽解构和表达式内的函数参数优先跳到就近声明。在组件标签上点击传入的 prop 或监听的事件名，可以查看子组件中显式声明的 props 或 emits。
+- **本地模块和样式**。支持 JS/TS 的词法作用域、相对路径与 `@/` 导入、导出别名和转导出。点击模板静态类名、类绑定里的字面量或对象键，可以定位本组件 `<style>` 中的类选择器。
+- **引用子组件和插槽**。从 `this.$refs.picker` 跳到模板中的静态 `ref="picker"`，点 `this.$refs.picker.open()` 的方法名可定位到子组件方法或 `defineExpose` 显式公开的成员。具名插槽支持 `slot="content"`、`v-slot:right` 和 `#header`，目标是接收组件内对应的 `<slot>`。同一 uni_modules 模块中提供的多个组件也可识别。
+- **业务模块与 Vuex**。点击导入对象上的方法可以沿默认导出、别名、对象简写和转导出找到实现。点击本地静态 import/export 的路径可以打开对应文件。Vuex 映射成员可定位到当前组件的映射声明；条件编译导致整段脚本无法解析时，仍可定位分支外的公共声明。
+- **覆盖范围**。插件根据工程中可读取的源码定位静态声明。第三方库的复杂类型推导、具有动态名称的组件或属性、运行时注入的全局成员等仍取决于 IDE 语言服务和工程实际提供的类型信息。跳转功能只需读取工程，不会生成配置或类型文件。
 - **跳转到页面**：在 `pages.json` 中按住 Ctrl 并点击页面路径（macOS 使用 Cmd），可打开主包或分包下的 `.vue`、`.nvue` 文件，支持含注释和条件编译的配置。
 - **插入 Vue 片段**：在 Vue 模板中输入 `uni-view`、`uni-text`、`uni-scroll` 或 `uni-ifdef`，从补全列表插入对应组件或条件编译块。
 
@@ -58,7 +68,7 @@ CLI 默认在 `dist/build/` 下生成生产产物，微信开发产物在 `dist/
 
 | 权限 | 用途及 Windows 配置 |
 | --- | --- |
-| `project.read` | 识别项目、读取脚本和清单，确认页面存在。 |
+| `project.read` | 识别项目、读取脚本与清单，查找页面、组件及符号声明，识别 uni API 的使用位置。 |
 | `process:hbuilderx-cli` | 在插件权限的可执行文件选择器中绑定 HBuilderX 安装目录的 `cli.exe`。用于项目导入、设备枚举、运行与本地发行。 |
 | `process:npm`、`process:pnpm`、`process:yarn` | 按工程的 `packageManager` 或锁文件调用已有脚本；只需授权实际使用的工具。Windows 可选择对应的 `.cmd`。先在工程根目录安装项目依赖。 |
 | `process:wechat-cli` | 用工具菜单打开已生成的微信工程，Windows 绑定微信开发者工具目录的 `cli.bat`。 |
@@ -74,22 +84,24 @@ rustup target add wasm32-wasip2
 cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.58 ide-host --bin openidea-plugin
 cargo test --locked
 openidea-plugin build
-openidea-plugin pack . --out dist/lixuekang.uniapp-0.1.7.oiplugin
-openidea-plugin check dist/lixuekang.uniapp-0.1.7.oiplugin
+openidea-plugin pack . --out dist/lixuekang.uniapp-0.1.8.oiplugin
+openidea-plugin check dist/lixuekang.uniapp-0.1.8.oiplugin
 ```
+
+需要更新悬停资料时，可在插件仓库执行 `npm install --prefix .local/api-metadata --ignore-scripts --legacy-peer-deps typescript@5.9.3 @dcloudio/types@3.4.32`，再执行 `node scripts/generate-api-docs.cjs`。生成的索引随源码提交，正常构建和使用插件都无需执行此步骤。
 
 以上命令会在 `dist/` 下生成可从磁盘安装的本地测试包。开发时也可执行 `openidea-plugin link`，在设置的插件页重新扫描。执行 `node tests/make-fixtures.mjs` 会在 `.local/测试 工程/` 中生成 HBuilderX、Vue 2 CLI 和 Vue 3 CLI 示例。Vue 2 示例使用 `npm install --legacy-peer-deps`，Vue 3 示例使用 `npm install`。测试账号相关的发行或 Android 真机启动时，请使用自己的测试 AppID 和设备。
 
 ## GitHub Release 与 OpenIDEA 市场
 
-插件独立使用 MIT 许可证。源码托管在 [xuekangli/uniapp-support](https://github.com/xuekangli/uniapp-support)，发布者命名空间为 `lixuekang`。首次发布在仓库外生成一次私钥，之后沿用。以下命令以 PowerShell 为例，私钥路径可替换为自己的安全位置。
+插件源码使用 MIT 许可证，API 帮助索引的授权见文末。源码托管在 [xuekangli/uniapp-support](https://github.com/xuekangli/uniapp-support)，发布者命名空间为 `lixuekang`。首次发布在仓库外生成一次私钥，之后沿用。以下命令以 PowerShell 为例，私钥路径可替换为自己的安全位置。
 
 ```powershell
 $keyPath = "$env:USERPROFILE/.openidea-signing/lixuekang-openidea.key"
 New-Item -ItemType Directory -Force (Split-Path $keyPath) | Out-Null
 if (!(Test-Path -LiteralPath $keyPath)) { openidea-plugin keygen $keyPath }
 New-Item -ItemType Directory -Force release | Out-Null
-$package = "release/lixuekang.uniapp-0.1.7.oiplugin"
+$package = "release/lixuekang.uniapp-0.1.8.oiplugin"
 openidea-plugin build
 if ($LASTEXITCODE -ne 0) { throw "插件构建失败" }
 openidea-plugin pack . --publisher lixuekang --key $keyPath --out $package
@@ -100,8 +112,8 @@ $hash = (Get-FileHash $package -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path $package -Leaf)" | Set-Content "$package.sha256" -Encoding ascii
 ```
 
-把签名包和对应的 SHA-256 附到 GitHub 的 `v0.1.7` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
+把签名包和对应的 SHA-256 附到 GitHub 的 `v0.1.8` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
 
 ## 许可证
 
-[MIT License](./LICENSE)
+插件源码使用 MIT 许可证。内置 API 帮助索引来自 DCloud 的 `@dcloudio/types` 3.4.32，使用 Apache-2.0 许可证。[许可证及第三方声明](./LICENSE)

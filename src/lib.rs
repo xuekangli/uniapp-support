@@ -1,6 +1,11 @@
 //! uni-app 工程检测、运行前检查和 OpenIDEA 扩展入口。
+mod api_hover;
+mod components;
+mod events;
 mod pages;
 mod setup;
+mod styles;
+mod symbols;
 use openidea_plugin::{
     Context, Error, Invocation, NotificationLevel, PickItem, Plugin, PluginRunConfiguration,
     Project, RunConfigurations, host, register_plugin,
@@ -167,7 +172,7 @@ impl RunConfigurations for UniApp {
                     .unwrap_or_else(|_| ("npm".into(), vec![]));
                 PluginRunConfiguration {
                     id: id.into(),
-                    name: format!("uni-app · {title}"),
+                    name: format!("Uniapp Support · {title}"),
                     program,
                     args,
                     ..Default::default()
@@ -369,6 +374,13 @@ impl Plugin for UniApp {
         ))
     }
 }
-register_plugin!(UniApp, run_configurations, language_features, views);
+register_plugin!(
+    UniApp,
+    run_configurations,
+    language_features,
+    views,
+    hover,
+    providers
+);
 #[cfg(test)]
 mod tests;

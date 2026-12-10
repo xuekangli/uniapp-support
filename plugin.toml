@@ -1,8 +1,9 @@
 id = "lixuekang.uniapp"
 name = "Uniapp Support"
 icon = "icon.svg"
-version = "0.1.7"
-description = "在 OpenIDEA 中运行和本地构建 uni-app，导航页面并插入 Vue 代码片段。"
+version = "0.1.8"
+change-notes-file = "CHANGELOG.md"
+description = "在 OpenIDEA 中运行和本地构建 uni-app，跳转到 Vue 声明、组件和页面，并插入 Vue 代码片段。"
 authors = ["lixuekang"]
 license = "MIT"
 categories = ["frameworks", "tools"]
@@ -14,7 +15,7 @@ required = ["project.read"]
 optional = ["process:hbuilderx-cli", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli"]
 
 [capabilities.reasons]
-"project.read" = "识别当前工程、读取运行脚本，并从 pages.json 跳转到页面。"
+"project.read" = "识别工程，读取运行脚本、组件与本地模块，定位声明和页面源码。"
 "process:hbuilderx-cli" = "HBuilderX 工程和 Android 真机运行使用此项。选择 HBuilderX 安装目录中的 cli.exe（macOS 为 Contents/MacOS/cli）。"
 "process:npm" = "使用 npm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 Node.js 目录中的 npm.cmd。"
 "process:pnpm" = "使用 pnpm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 pnpm.cmd。"
@@ -84,7 +85,8 @@ files = ["pages.json", "src/pages.json"]
 
 [[contributes.runConfigTypes]]
 id = "target"
-label = "uni-app"
+label = "Uniapp Support"
+icon = "icon.svg"
 web = "web/run.html"
 height = 120
 matchConfigPrefix = "uni-"
@@ -107,6 +109,10 @@ command = "wechat"
 [[contributes.providers]]
 kinds = ["document-links"]
 languages = ["json", "jsonc"]
+
+[[contributes.providers]]
+kinds = ["definition", "hover"]
+languages = ["vue", "javascript", "typescript", "javascriptreact", "typescriptreact"]
 
 [[contributes.snippets]]
 language = "vue"
