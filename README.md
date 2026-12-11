@@ -4,7 +4,7 @@
 
 Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序和 Android。
 
-**0.1.8** 增加了 Vue 声明跳转和 249 个 uni API 的悬停帮助。打开工程后即可使用，运行工具按需配置。[查看 0.1.8 新功能](./CHANGELOG.md)
+**0.1.9 新功能**　HBuilderX 工程可以在 HBuilderX 关闭时运行 H5，支持 Vue 2 和 Vue 3。首次授权 HBuilderX 内置 Node 后，直接点「运行 H5」即可启动，已有配置可以继续使用。[查看更新说明](./CHANGELOG.md)
 
 兼容基准为 OpenIDEA 0.1.58（插件 API 1.21），主要验证环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
 
@@ -12,7 +12,8 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 | 你要做什么 | 需要准备 |
 | --- | --- |
-| 运行 HBuilderX 创建的工程 | 安装 HBuilderX。Windows 绑定其安装目录里的 `cli.exe`。项目即使有 npm 依赖，也不用因此改选 npm。 |
+| 运行 HBuilderX 工程的 H5 | 安装含对应 uni-app 编译器的 HBuilderX，首次选择其内置 Node（Windows 为 `plugins/node/node.exe`）。之后直接在 OpenIDEA 运行，HBuilderX 可以关闭。 |
+| HBuilderX 工程的微信、Android 和本地构建 | 启动 HBuilderX，绑定安装目录中的 `cli.exe`。 |
 | 运行 CLI 工程的 H5 或微信小程序 | 安装项目需要的 Node.js 版本，在工程根目录用项目指定的 npm、pnpm 或 Yarn 安装依赖。插件会读取 `packageManager` 或锁文件。 |
 | 在微信开发者工具中预览 | 安装微信开发者工具。需要由 IDE 打开时，在微信开发者工具中启用 CLI 服务端口；也可在编译结束后手动导入产物目录。 |
 | 运行到 Android | 两种工程都需要 HBuilderX，以及已开启 USB 调试并授权的手机或已启动的模拟器。 |
@@ -20,17 +21,17 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 ## 安装插件并第一次运行 H5
 
 1. 打开 **设置 → 插件 → 插件市场**，搜索 **Uniapp Support** 并安装。已安装的用户可在插件详情的 **新功能** 标签查看当前版本的变化。
-2. 如需安装指定版本，从 [GitHub Release v0.1.8](https://github.com/xuekangli/uniapp-support/releases/tag/v0.1.8) 下载 `lixuekang.uniapp-0.1.8.oiplugin` 和同名 `.sha256` 校验文件。在插件设置页点击齿轮，选择 **管理插件 → 从插件包文件安装…**。安装后即可使用编辑功能；首次运行 H5 时再继续后两步。
+2. 如需安装指定版本，可使用本地构建的 `.oiplugin`，或从 [GitHub Releases](https://github.com/xuekangli/uniapp-support/releases) 下载已发布版本及其校验文件。在插件设置页点击齿轮，选择 **管理插件 → 从插件包文件安装…**。安装后即可使用编辑功能；首次运行 H5 时再继续后两步。
 3. 打开并信任 uni-app **项目根目录**。对源码位于 `src/` 的 CLI 工程，打开同时包含 `package.json` 和 `src/` 的目录。进入 **设置 → 插件 → Uniapp Support → 运行环境**，保留 **当前项目的主要工具**，点 **检查工具**。结果直接显示在按钮下方。
-   - 显示需要绑定时，点同页的 **选择程序文件…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 选择安装目录里的 `cli.exe`。授权后回到运行环境再次检查。
-   - OpenIDEA 0.1.58 的设置按钮只给校验提示提供页内文字位置，检查报告会使用这个位置和颜色。请以“检查通过”或“需要配置”的文字为准。包管理器、浏览器和固定安卓设备偏好在 **高级设置**。
-4. 关闭设置，在主窗口顶部选择 **Uniapp Support · 运行 H5**，点击 ▶。等 Run 窗口显示编译完成，打开日志中的本地地址预览。修改页面后可在同一窗口观察重新编译，结束时点击停止。
+   - 显示需要绑定时，点同页的 **选择程序文件…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 工程运行 H5 时，在 **H5 独立编译器** 一行选择安装目录里的 `plugins/node/node.exe`。选「全局」后其他项目可复用。授权后即可点运行。
+   - OpenIDEA 0.1.58 的设置按钮只给校验提示提供页内文字位置，检查报告会使用这个位置和颜色。请以“检查通过”或“需要配置”的文字为准。包管理器和固定安卓设备偏好在 **高级设置**。
+4. 关闭设置，在主窗口顶部选择 **Uniapp Support · 运行 H5**，点击 ▶。根布局项目也可以点 **工具 → Uniapp Support · 运行 H5**；CLI 工程用 **运行 H5（项目脚本）** 执行项目自己的 `dev:h5`。等 Run 窗口显示编译完成，打开日志中的本地地址预览。修改页面后可在同一窗口观察重新编译，结束时点击停止。
 
 ## 运行与本地构建
 
 | 目标 | HBuilderX 工程 | CLI 工程 |
 | --- | --- | --- |
-| 运行 H5 | HBuilderX 启动 Web 开发服务 | 项目的 `dev:h5` |
+| 运行 H5 | 用 HBuilderX 内置 Node 启动 Vue 2 / Vue 3 开发服务，可关闭 HBuilderX | 项目的 `dev:h5` |
 | 运行微信小程序 | HBuilderX 调用微信开发者工具 | `dev:mp-weixin` 监听编译，首次完成后使用 **工具 → Uniapp Support：在微信开发者工具打开开发产物** |
 | 运行 Android | HBuilderX 导入工程，查询设备并运行到真机或模拟器 | 同样通过 HBuilderX 安装和启动基座 |
 | 构建 Web 静态文件 | HBuilderX `publish web` | `build:h5` |
@@ -69,6 +70,7 @@ CLI 默认在 `dist/build/` 下生成生产产物，微信开发产物在 `dist/
 | 权限 | 用途及 Windows 配置 |
 | --- | --- |
 | `project.read` | 识别项目、读取脚本与清单，查找页面、组件及符号声明，识别 uni API 的使用位置。 |
+| `process:hbuilderx-node` | 独立运行 H5。选择 HBuilderX 安装目录中的 `plugins/node/node.exe`，插件从同一安装中查找编译器和 Sass 扩展。 |
 | `process:hbuilderx-cli` | 在插件权限的可执行文件选择器中绑定 HBuilderX 安装目录的 `cli.exe`。用于项目导入、设备枚举、运行与本地发行。 |
 | `process:npm`、`process:pnpm`、`process:yarn` | 按工程的 `packageManager` 或锁文件调用已有脚本；只需授权实际使用的工具。Windows 可选择对应的 `.cmd`。先在工程根目录安装项目依赖。 |
 | `process:wechat-cli` | 用工具菜单打开已生成的微信工程，Windows 绑定微信开发者工具目录的 `cli.bat`。 |
@@ -84,11 +86,13 @@ rustup target add wasm32-wasip2
 cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.58 ide-host --bin openidea-plugin
 cargo test --locked
 openidea-plugin build
-openidea-plugin pack . --out dist/lixuekang.uniapp-0.1.8.oiplugin
-openidea-plugin check dist/lixuekang.uniapp-0.1.8.oiplugin
+openidea-plugin pack . --out dist/lixuekang.uniapp-0.1.9.oiplugin
+openidea-plugin check dist/lixuekang.uniapp-0.1.9.oiplugin
 ```
 
 需要更新悬停资料时，可在插件仓库执行 `npm install --prefix .local/api-metadata --ignore-scripts --legacy-peer-deps typescript@5.9.3 @dcloudio/types@3.4.32`，再执行 `node scripts/generate-api-docs.cjs`。生成的索引随源码提交，正常构建和使用插件都无需执行此步骤。
+
+通过 `python tests/standalone-h5.py "<HBuilderX 安装目录>/plugins/node/node.exe"` 可直接验证两个 Vue 版本的 H5 编译、SCSS、热更新与停止。
 
 以上命令会在 `dist/` 下生成可从磁盘安装的本地测试包。开发时也可执行 `openidea-plugin link`，在设置的插件页重新扫描。执行 `node tests/make-fixtures.mjs` 会在 `.local/测试 工程/` 中生成 HBuilderX、Vue 2 CLI 和 Vue 3 CLI 示例。Vue 2 示例使用 `npm install --legacy-peer-deps`，Vue 3 示例使用 `npm install`。测试账号相关的发行或 Android 真机启动时，请使用自己的测试 AppID 和设备。
 
@@ -101,7 +105,7 @@ $keyPath = "$env:USERPROFILE/.openidea-signing/lixuekang-openidea.key"
 New-Item -ItemType Directory -Force (Split-Path $keyPath) | Out-Null
 if (!(Test-Path -LiteralPath $keyPath)) { openidea-plugin keygen $keyPath }
 New-Item -ItemType Directory -Force release | Out-Null
-$package = "release/lixuekang.uniapp-0.1.8.oiplugin"
+$package = "release/lixuekang.uniapp-0.1.9.oiplugin"
 openidea-plugin build
 if ($LASTEXITCODE -ne 0) { throw "插件构建失败" }
 openidea-plugin pack . --publisher lixuekang --key $keyPath --out $package
@@ -112,7 +116,7 @@ $hash = (Get-FileHash $package -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path $package -Leaf)" | Set-Content "$package.sha256" -Encoding ascii
 ```
 
-把签名包和对应的 SHA-256 附到 GitHub 的 `v0.1.8` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
+把签名包和对应的 SHA-256 附到 GitHub 的 `v0.1.9` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
 
 ## 许可证
 

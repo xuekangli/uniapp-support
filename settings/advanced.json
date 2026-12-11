@@ -30,46 +30,6 @@
       ],
       "default": "auto"
     },
-    "webBrowser": {
-      "type": "string",
-      "title": "用哪个浏览器预览网页（H5）？",
-      "description": "用 HBuilderX 创建的项目会沿用 HBuilderX 的选择。想用 Edge 或 Chrome 预览时再改。",
-      "enum": [
-        "auto",
-        "Built",
-        "Chrome",
-        "Edge",
-        "Firefox",
-        "Safari"
-      ],
-      "enumOptions": [
-        {
-          "value": "auto",
-          "label": "使用 HBuilderX 默认设置"
-        },
-        {
-          "value": "Built",
-          "label": "HBuilderX 内置浏览器"
-        },
-        {
-          "value": "Chrome",
-          "label": "Google Chrome"
-        },
-        {
-          "value": "Edge",
-          "label": "Microsoft Edge"
-        },
-        {
-          "value": "Firefox",
-          "label": "Firefox"
-        },
-        {
-          "value": "Safari",
-          "label": "Safari（macOS）"
-        }
-      ],
-      "default": "auto"
-    },
     "androidDevice": {
       "type": "string",
       "title": "每次都运行到同一台安卓设备（可留空）",

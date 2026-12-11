@@ -6,6 +6,7 @@
       "description": "首次使用可保留默认选项。点下方“检查工具”查看结果，需要绑定程序时再点“选择程序文件…”。",
       "enum": [
         "auto",
+        "hbuilderx-node",
         "hbuilderx-cli",
         "wechat-cli",
         "npm",
@@ -16,6 +17,10 @@
         {
           "value": "auto",
           "label": "当前项目的主要工具"
+        },
+        {
+          "value": "hbuilderx-node",
+          "label": "H5 独立编译器（无需打开 HBuilderX）"
         },
         {
           "value": "hbuilderx-cli",

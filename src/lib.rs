@@ -34,6 +34,40 @@ struct Layout {
     scripts: Value,
 }
 
+const H5_NODE: &str = "hbuilderx-node";
+
+/// 将版本和项目目录作为独立参数传入固定启动脚本，兼容带 BOM、注释的 manifest。
+fn h5_args(project: &Project, root: &str) -> Result<Vec<String>, Error> {
+    let manifest = if project.exists("manifest.json")? {
+        "manifest.json"
+    } else {
+        "src/manifest.json"
+    };
+    let source = project.read_file(manifest)?;
+    let Some(jsonc_parser::JsonValue::Object(config)) =
+        jsonc_parser::parse_to_value(source.trim_start_matches('\u{feff}'), &Default::default())
+            .map_err(|e| format!("{manifest} 解析失败：{e}"))?
+    else {
+        return Err(format!("{manifest} 必须包含工程配置对象。").into());
+    };
+    let version = match config.get("vueVersion") {
+        None => "2",
+        Some(jsonc_parser::JsonValue::String(s)) => s.as_ref(),
+        Some(jsonc_parser::JsonValue::Number(n)) => n,
+        _ => return Err("manifest.json 中的 vueVersion 应为 2 或 3。".into()),
+    };
+    if !matches!(version, "2" | "3") {
+        return Err(format!("H5 编译暂不支持 vueVersion={version}。").into());
+    }
+    Ok(vec![
+        "-e".into(),
+        include_str!("standalone-h5.cjs").into(),
+        "--".into(),
+        version.into(),
+        root.into(),
+    ])
+}
+
 impl Layout {
     /// HBuilderX 项目常有 npm 依赖，只有源码布局或 uni 脚本才能把它识别为 CLI 工程。
     fn detect(project: &Project) -> Result<Self, Error> {
@@ -97,7 +131,11 @@ impl Layout {
     }
 
     /// 生成实际运行的参数数组。所有平台名、选项和脚本名均来自固定表。
-    fn command(&self, id: &str, root: &str) -> Result<(String, Vec<String>), Error> {
+    fn command(&self, id: &str, project: &Project) -> Result<(String, Vec<String>), Error> {
+        let root = project.root()?;
+        if !self.cli && id == "uni-web" {
+            return Ok((H5_NODE.into(), h5_args(project, &root)?));
+        }
         let (verb, platform, script) = match id {
             "uni-web" => ("launch", "web", "dev:h5"),
             "uni-weixin" => ("launch", "mp-weixin", "dev:mp-weixin"),
@@ -133,16 +171,7 @@ impl Layout {
             }
             return Ok((self.manager.clone(), vec!["run".into(), script.into()]));
         }
-        let mut args = vec![verb, platform, "--project", root];
-        let browser = host::setting_string("webBrowser");
-        if id == "uni-web" {
-            if let Some(browser) = browser
-                .as_deref()
-                .filter(|v| matches!(*v, "Built" | "Chrome" | "Edge" | "Firefox" | "Safari"))
-            {
-                args.extend(["--browser", browser]);
-            }
-        }
+        let mut args = vec![verb, platform, "--project", &root];
         if verb == "publish" {
             args.extend(match platform {
                 "web" => ["--webHosting", "false"],
@@ -160,19 +189,33 @@ impl Layout {
 impl RunConfigurations for UniApp {
     /// 配置枚举只读项目文件；工具检查、导入、设备交互均延迟到启动时。
     fn configurations(&mut self, root: &str) -> Vec<PluginRunConfiguration> {
-        let Some(layout) = host::project_of(root).and_then(|p| Layout::detect(&p).ok()) else {
+        let Some(project) = host::project_of(root) else {
+            return vec![];
+        };
+        let Ok(layout) = Layout::detect(&project) else {
             return vec![];
         };
         TARGETS
             .iter()
+            // 根布局的内置编译器由清单提供；项目脚本使用独立 ID 和自己的程序授权。
+            .filter(|(id, _)| *id != "uni-web" || layout.cli)
             .map(|&(id, title)| {
                 // 保留缺脚本的目标，以便用户点击时得到具体错误。
                 let (program, args) = layout
-                    .command(id, root)
+                    .command(id, &project)
                     .unwrap_or_else(|_| ("npm".into(), vec![]));
                 PluginRunConfiguration {
-                    id: id.into(),
-                    name: format!("Uniapp Support · {title}"),
+                    id: if id == "uni-web" {
+                        "uni-web-script"
+                    } else {
+                        id
+                    }
+                    .into(),
+                    name: if id == "uni-web" {
+                        "Uniapp Support · 运行 H5（项目脚本）".into()
+                    } else {
+                        format!("Uniapp Support · {title}")
+                    },
                     program,
                     args,
                     ..Default::default()
@@ -281,6 +324,12 @@ impl Plugin for UniApp {
             .ok_or("请先打开 uni-app 工程。")?;
         let root = project.root()?;
         let layout = Layout::detect(&project)?;
+        if id == "run-h5" {
+            // 清单注册的入口在进程授权后立即可用，沿用原生 Run 窗口和停止按钮。
+            self.require_tool(H5_NODE, "运行 H5")?;
+            host::start_run("uni-web", &h5_args(&project, &root)?, false)?;
+            return Ok(None);
+        }
         let wx_dir = if layout.cli {
             "dist/dev/mp-weixin"
         } else {
@@ -312,14 +361,30 @@ impl Plugin for UniApp {
             .as_str()
             .or(detected)
             .unwrap_or("uni-web");
-        let (program, mut args) = layout.command(target, &root)?;
+        let target = if target == "uni-web-script" {
+            "uni-web"
+        } else {
+            target
+        };
+        // 对自动检测的根布局入口，宿主会按清单固定使用内置 Node。根布局 CLI
+        // 工程也可以显式选择这个入口；其“项目脚本”和用户保存的配置仍使用包管理器。
+        let builtin_h5 =
+            detected == Some("uni-web") && snap["detected"] == true && target == "uni-web";
+        let (program, mut args) = if builtin_h5 {
+            (H5_NODE.into(), h5_args(&project, &root)?)
+        } else {
+            layout.command(target, &project)?
+        };
         let title = TARGETS
             .iter()
             .find(|(id, _)| *id == target)
             .map(|(_, title)| *title)
             .unwrap_or(target);
         self.require_tool(&program, title)?;
-        if program == "hbuilderx-cli" {
+        if program == H5_NODE {
+            // 短检查能在 Run 中报告绑错 Node 或缺少编译器；开发服务交给宿主管理。
+            setup::check_h5_node(&project, &args)?;
+        } else if program == "hbuilderx-cli" {
             hx(&project, &["project", "open", "--path", &root])?;
             if target == "uni-android" {
                 let serial = android_device(&hx(

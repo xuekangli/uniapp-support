@@ -1,10 +1,14 @@
 //! 用当前项目和宿主授予的权限引导用户，所有授权仍由 OpenIDEA 保存。
-use crate::{Layout, UniApp};
+use crate::{H5_NODE, Layout, UniApp, h5_args};
 use openidea_plugin::{Error, Invocation, NotificationAction, NotificationLevel, Project, host};
 
 /// 返回权限面板上的工具名称、用户看得懂的用途和具体要选的文件。
 fn tool_info(program: &str) -> (&str, &str) {
     match program {
+        H5_NODE => (
+            "H5 独立编译器",
+            "选择 HBuilderX 安装目录中的 plugins/node/node.exe（macOS 选内置的 plugins/node/node）。",
+        ),
         "hbuilderx-cli" => (
             "HBuilderX",
             "选 HBuilderX 安装目录里的 cli.exe；macOS 选 HBuilderX.app/Contents/MacOS/cli。",
@@ -49,14 +53,14 @@ impl UniApp {
             if layout.cli {
                 layout.manager
             } else {
-                "hbuilderx-cli".into()
+                H5_NODE.into()
             }
         } else {
             selected
         };
         if !matches!(
             program.as_str(),
-            "hbuilderx-cli" | "wechat-cli" | "npm" | "pnpm" | "yarn"
+            H5_NODE | "hbuilderx-cli" | "wechat-cli" | "npm" | "pnpm" | "yarn"
         ) {
             return Err(Error::Invalid(format!(
                 "无法识别工具 {program}。请从本页列表中选择工具。"
@@ -88,6 +92,10 @@ impl UniApp {
             let project = project.ok_or_else(|| {
                 Error::Invalid(format!("请先打开并信任一个项目，再检查 {name}。"))
             })?;
+            if program == H5_NODE {
+                check_h5_node(project, &h5_args(project, &project.root()?)?)?;
+                return Ok(format!("✓ 检查通过：{name} 可以使用。"));
+            }
             match project.run_process(program, &[argument.into()], None) {
                 Ok(result) if result.status == Some(0) => {
                     return Ok(format!("✓ 检查通过：{name} 可以使用。"));
@@ -119,6 +127,29 @@ impl UniApp {
             format!("{purpose}需要 {name}。在 process:{program} 一项授权，{help}完成后重新运行。");
         Err(permission_tip(message))
     }
+}
+
+/// 使用与运行一致的 Node 和参数检查编译入口，检查模式不加载或启动编译服务。
+pub(super) fn check_h5_node(project: &Project, args: &[String]) -> Result<(), Error> {
+    let mut args = args.to_vec();
+    args.push("check".into());
+    let (_, help) = tool_info(H5_NODE);
+    let result = project.run_process(H5_NODE, &args, None).map_err(|err| {
+        if needs_executable(&err, H5_NODE) {
+            Error::Invalid(format!(
+                "需要配置：H5 独立编译器。请在运行环境点“选择程序文件…”。{help}"
+            ))
+        } else {
+            err
+        }
+    })?;
+    if result.status != Some(0) || !result.stdout.contains("H5 编译器：") {
+        return Err(Error::Invalid(format!(
+            "H5 编译器检查失败。{help}\n{}",
+            result.stderr.trim()
+        )));
+    }
+    Ok(())
 }
 
 /// 区分宿主找不到已批准的程序和工具自身运行失败，保留后者的原始诊断。
@@ -184,6 +215,8 @@ impl Views for UniApp {
                     .into());
                 }
                 programs.push(layout.manager.as_str());
+            } else {
+                programs.push(H5_NODE);
             }
             programs.extend(["hbuilderx-cli", "wechat-cli"]);
             if request["op"] == "load" {

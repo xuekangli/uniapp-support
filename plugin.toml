@@ -1,7 +1,7 @@
 id = "lixuekang.uniapp"
 name = "Uniapp Support"
 icon = "icon.svg"
-version = "0.1.8"
+version = "0.1.9"
 change-notes-file = "CHANGELOG.md"
 description = "在 OpenIDEA 中运行和本地构建 uni-app，跳转到 Vue 声明、组件和页面，并插入 Vue 代码片段。"
 authors = ["lixuekang"]
@@ -12,11 +12,12 @@ wasm = "dist/plugin.wasm"
 
 [capabilities]
 required = ["project.read"]
-optional = ["process:hbuilderx-cli", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli"]
+optional = ["process:hbuilderx-node", "process:hbuilderx-cli", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli"]
 
 [capabilities.reasons]
 "project.read" = "识别工程，读取运行脚本、组件与本地模块，定位声明和页面源码。"
-"process:hbuilderx-cli" = "HBuilderX 工程和 Android 真机运行使用此项。选择 HBuilderX 安装目录中的 cli.exe（macOS 为 Contents/MacOS/cli）。"
+"process:hbuilderx-node" = "独立运行 H5。选择 HBuilderX 安装目录内的 plugins/node/node.exe（macOS 为 node），即可在 HBuilderX 关闭时编译。"
+"process:hbuilderx-cli" = "微信运行、Android 真机运行和 HBuilderX 本地构建使用此项。选择 HBuilderX 安装目录中的 cli.exe（macOS 为 Contents/MacOS/cli）。"
 "process:npm" = "使用 npm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 Node.js 目录中的 npm.cmd。"
 "process:pnpm" = "使用 pnpm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 pnpm.cmd。"
 "process:yarn" = "使用 Yarn 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 yarn.cmd。"
@@ -82,6 +83,24 @@ title = "Uniapp Support：打开工具授权"
 
 [[contributes.runConfigurations]]
 files = ["pages.json", "src/pages.json"]
+
+# 保留旧工具栏条目的 ID；重新绑定 Node 后，宿主仍可从清单解析可执行文件。
+[[contributes.runDetectors]]
+id = "uni-web"
+name = "Uniapp Support · 运行 H5"
+files = ["pages.json"]
+command = "hbuilderx-node"
+
+# 新安装时即使当前窗口尚未列出运行配置，也可以从工具菜单直接启动。
+[[contributes.commands]]
+id = "run-h5"
+title = "Uniapp Support · 运行 H5"
+when = "workspaceContains:pages.json && workspaceContains:manifest.json"
+
+[[contributes.menus]]
+menu = "tools"
+command = "run-h5"
+when = "workspaceContains:pages.json && workspaceContains:manifest.json"
 
 [[contributes.runConfigTypes]]
 id = "target"

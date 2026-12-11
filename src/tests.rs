@@ -254,8 +254,10 @@ fn hbuilder_and_plain_vue() {
         mock.add_file(f, "{}");
     }
     let configs = UniApp::default().configurations("/project");
-    assert_eq!(configs.len(), 6);
+    // H5 已由清单注册；同一项目不能再返回同 ID 的临时入口。
+    assert_eq!(configs.len(), 5);
     for c in configs {
+        assert_ne!(c.id, "uni-web");
         assert_eq!(c.program, "hbuilderx-cli");
         assert!(c.args.contains(&"/project".to_string()));
     }
@@ -284,6 +286,7 @@ fn cli_matrix() {
         );
         let cfg = UniApp::default().configurations(root);
         assert_eq!(cfg.len(), 6);
+        assert_eq!(cfg[0].id, "uni-web-script");
         assert_eq!(cfg[2].program, "hbuilderx-cli");
         assert_eq!(cfg[2].args.last().unwrap(), root);
         for (i, s) in [
@@ -302,7 +305,7 @@ fn cli_matrix() {
     assert!(
         Layout::detect(&p)
             .unwrap()
-            .command("uni-web", root)
+            .command("uni-web", &p)
             .unwrap_err()
             .to_string()
             .contains("dev:h5")
@@ -457,7 +460,7 @@ fn first_run_permission_flow() {
 /// 独立页面可从菜单直达，保存的值必须实际改变对应工具的启动参数。
 #[test]
 fn settings_page_controls_runtime() {
-    let mock = MockHost::install();
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-node"]);
     let mut plugin = UniApp::default();
     plugin
         .run_command("setup", &mock.invocation(), None)
@@ -467,21 +470,33 @@ fn settings_page_controls_runtime() {
         mock.add_file(f, "{}");
     }
     let project = host::project_of("/project").unwrap();
-    mock.set_setting("webBrowser", r#""Edge""#);
-    let layout = Layout::detect(&project).unwrap();
+    let ctx = mock.invocation();
+    let snap = Some(r#"{"id":"plugin:lixuekang.uniapp:uni-web"}"#);
+    plugin.grants.push(format!("process:{H5_NODE}"));
+    mock.on_process(H5_NODE, |args, _| {
+        assert_eq!(args.last().unwrap(), "check");
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "H5 编译器：test".into(),
+            stderr: String::new(),
+        })
+    });
+    for (manifest, expected) in [("{}", "2"), ("{ // Vue 3\n \"vueVersion\":3,}", "3")] {
+        mock.add_file("manifest.json", manifest);
+        let reply = plugin.run_command("prepare", &ctx, snap).unwrap().unwrap();
+        let run: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(run["command"], H5_NODE);
+        assert_eq!(run["args"][3], expected);
+        assert_eq!(run["args"][4], "/project");
+        assert_eq!(run["args"].as_array().unwrap().len(), 5);
+    }
+    mock.add_file("manifest.json", r#"{"vueVersion":"4"}"#);
     assert!(
-        layout
-            .command("uni-web", "/project")
-            .unwrap()
-            .1
-            .ends_with(&["--browser".into(), "Edge".into()])
-    );
-    assert!(
-        !layout
-            .command("uni-build-web", "/project")
-            .unwrap()
-            .1
-            .contains(&"--browser".into())
+        plugin
+            .run_command("prepare", &ctx, snap)
+            .unwrap_err()
+            .to_string()
+            .contains("vueVersion=4")
     );
     mock.add_file(
         "package.json",
@@ -491,7 +506,7 @@ fn settings_page_controls_runtime() {
     assert_eq!(
         Layout::detect(&project)
             .unwrap()
-            .command("uni-web", "/project")
+            .command("uni-web", &project)
             .unwrap(),
         ("npm".into(), vec!["run".into(), "dev:h5".into()])
     );
@@ -505,6 +520,46 @@ fn settings_page_controls_runtime() {
             .to_string()
             .contains("未连接")
     );
+}
+
+/// 模拟首次绑定 Node 后的新实例，不调用动态配置枚举，直接启动原有工具栏入口。
+#[test]
+fn h5_after_grant_uses_static_entry_without_discovery() {
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-node"]);
+    for file in ["App.vue", "pages.json", "manifest.json"] {
+        mock.add_file(file, "{}");
+    }
+    let ctx = mock.invocation();
+    let mut plugin = UniApp::default();
+    let snap = Some(r#"{"id":"plugin:lixuekang.uniapp:uni-web","detected":true}"#);
+    assert!(plugin.run_command("prepare", &ctx, snap).is_err());
+    plugin
+        .activate(&Context {
+            capabilities: vec!["process:hbuilderx-node".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    mock.on_process(H5_NODE, |_, _| {
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "H5 编译器：test".into(),
+            stderr: String::new(),
+        })
+    });
+    // 根布局也可能有 dev:h5；清单入口必须使用其绑定的 Node，项目脚本另有入口。
+    mock.add_file("package.json", r#"{"scripts":{"dev:h5":"uni"}}"#);
+    let reply = plugin.run_command("prepare", &ctx, snap).unwrap().unwrap();
+    let run: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(run["command"], H5_NODE);
+    assert_eq!(run["args"][3], "2");
+    mock.set_run_configurations(vec![PluginRunConfiguration {
+        id: "uni-web".into(),
+        program: H5_NODE.into(),
+        ..Default::default()
+    }]);
+    plugin.run_command("run-h5", &ctx, None).unwrap();
+    assert_eq!(mock.configuration_runs().len(), 1);
+    assert!(mock.saved_run_configs().is_empty());
 }
 
 /// 用实际视图消息入口验证项目识别、未绑定、成功、授权跳转和错误回执。
@@ -531,7 +586,7 @@ fn environment_dialog_reports_in_place() {
         assert_eq!(reply["seq"], 7);
         reply
     };
-    assert_eq!(request("load", "")["tools"][0]["id"], "hbuilderx-cli");
+    assert_eq!(request("load", "")["tools"][0]["id"], H5_NODE);
     mock.on_process("hbuilderx-cli", |_, _| {
         Err(Error::Failed(
             "hbuilderx-cli was not found on PATH when this permission was allowed".into(),
@@ -589,36 +644,36 @@ fn environment_dialog_reports_in_place() {
 fn runtime_settings_actions_return_inline_diagnostics() {
     let mock = MockHost::install().with_capabilities(&[
         "project.read",
-        "process:hbuilderx-cli",
+        "process:hbuilderx-node",
         "process:npm",
     ]);
     for path in ["App.vue", "manifest.json", "pages.json"] {
         mock.add_file(path, "{}");
     }
     let mut plugin = UniApp {
-        grants: vec!["process:hbuilderx-cli".into(), "process:npm".into()],
+        grants: vec!["process:hbuilderx-node".into(), "process:npm".into()],
     };
     let ctx = mock.invocation();
     let mut action = |id| match plugin.run_command(id, &ctx, None) {
         Err(Error::Invalid(message)) => message,
         other => panic!("设置按钮没有返回页内校验信息：{other:?}"),
     };
-    mock.on_process("hbuilderx-cli", |_, _| {
+    mock.on_process(H5_NODE, |_, _| {
         Err(Error::Failed(
             "was not found on PATH when this permission was allowed".into(),
         ))
     });
-    assert!(action("runtime-report").contains("需要配置：HBuilderX"));
+    assert!(action("runtime-report").contains("需要配置：H5 独立编译器"));
     assert_eq!(mock.opened_permissions(), 0);
-    mock.on_process("hbuilderx-cli", |args, _| {
-        assert_eq!(args, ["--help"]);
+    mock.on_process(H5_NODE, |args, _| {
+        assert_eq!(args.last().unwrap(), "check");
         Ok(openidea_plugin::ProcessOutput {
             status: Some(0),
-            stdout: String::new(),
+            stdout: "H5 编译器：test".into(),
             stderr: String::new(),
         })
     });
-    assert!(action("runtime-report").contains("检查通过：HBuilderX"));
+    assert!(action("runtime-report").contains("检查通过：H5 独立编译器"));
     for path in ["src/pages.json", "src/manifest.json"] {
         mock.add_file(path, "{}");
     }

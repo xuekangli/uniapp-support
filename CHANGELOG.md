@@ -1,3 +1,9 @@
+## 0.1.9 新功能
+
+- **关闭 HBuilderX 也能运行 H5。** 对 HBuilderX 创建的 Vue 2、Vue 3 工程，插件会调用已安装的 HBuilderX 内置 Node 和对应的编译器。在 OpenIDEA 的 Run 窗口可以查看预览地址、编译日志，修改页面后可自动重新编译。
+- **授权后直接点「运行 H5」。** 首次在「运行环境」选择 HBuilderX 安装目录下的 `plugins/node/node.exe`（Windows）即可。以后更换或重新授权 Node，也可继续使用原来的 H5 配置，无需刷新或重新创建。
+- **按工程选择入口。** 根目录含页面配置的 HBuilderX 工程也能从「工具 → Uniapp Support · 运行 H5」启动。CLI 工程可选择「运行 H5（项目脚本）」执行已有的 `dev:h5`。
+
 ## 0.1.8 新功能
 
 - **从模板跳到声明。** 按住 Ctrl（macOS 用 Cmd）点击事件处理函数、数据字段、计算属性或循环变量，定位到 Vue 2 或 Vue 3 源码中的声明。HBuilderX 工程无需添加 `jsconfig.json` 或安装 Vue 类型包。
