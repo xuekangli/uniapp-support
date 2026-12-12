@@ -1,7 +1,7 @@
 id = "lixuekang.uniapp"
 name = "Uniapp Support"
 icon = "icon.svg"
-version = "0.1.9"
+version = "0.2.0"
 change-notes-file = "CHANGELOG.md"
 description = "在 OpenIDEA 中运行和本地构建 uni-app，跳转到 Vue 声明、组件和页面，并插入 Vue 代码片段。"
 authors = ["lixuekang"]
@@ -119,7 +119,6 @@ when = "false"
 [[contributes.commands]]
 id = "wechat"
 title = "Uniapp Support：在微信开发者工具打开开发产物"
-when = "workspaceContains:pages.json || workspaceContains:src/pages.json"
 
 [[contributes.menus]]
 menu = "tools"

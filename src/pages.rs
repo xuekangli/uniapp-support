@@ -70,7 +70,7 @@ fn links(text: &str, dir: &str, exists: impl Fn(&str) -> bool) -> Vec<DocumentLi
 }
 
 impl LanguageFeatures for UniApp {
-    /// 仅响应当前项目根或 src 下的 uni-app 页面清单。兼容 Windows 分隔符。
+    /// 以页面清单所在目录为基准，避免同名页面跳转到相邻工程。兼容 Windows 分隔符。
     fn document_links(&mut self, doc: &Document) -> Vec<DocumentLink> {
         let path = doc.path.replace('\\', "/");
         if !path.ends_with("/pages.json") {
@@ -89,10 +89,8 @@ impl LanguageFeatures for UniApp {
         else {
             return vec![];
         };
-        let dir = match relative {
-            "pages.json" => "",
-            "src/pages.json" => "src/",
-            _ => return vec![],
+        let Some(dir) = relative.strip_suffix("pages.json") else {
+            return vec![];
         };
         if !project
             .exists(&format!("{dir}manifest.json"))

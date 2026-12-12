@@ -26,6 +26,7 @@ const choose = document.querySelector("#choose");
 let sequence = 0;
 let timer;
 let items = [];
+let cwd;
 
 // 所有反馈写入当前面板；宿主无响应时恢复重试入口。
 function setBusy(busy) {
@@ -46,7 +47,7 @@ function send(op) {
     status.textContent = "等待 OpenIDEA 响应超时。请重试。";
     setBusy(false);
   }, 12000);
-  openidea.postMessage(JSON.stringify({ op, tool: tools.value, seq }));
+  openidea.postMessage(JSON.stringify({ op, tool: tools.value, seq, cwd }));
 }
 
 // 切换工具只更新本页说明，不运行程序。
@@ -61,12 +62,13 @@ openidea.onMessage(raw => {
   if (reply.seq !== sequence) return;
   clearTimeout(timer);
   if (reply.tools) {
+    cwd = reply.cwd;
     items = reply.tools;
     tools.replaceChildren(...items.map(item => new Option(item.name, item.id)));
     tools.onchange();
   }
   setBusy(false);
-  status.textContent = reply.message || "已选择当前项目的主要工具。";
+  status.textContent = reply.message || "当前工程 " + cwd;
 });
 send("load");
 </script>

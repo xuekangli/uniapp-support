@@ -474,14 +474,6 @@ impl Providers for UniApp {
         let Some(project) = host::project_of(&doc.path) else {
             return vec![];
         };
-        let Some(dir) = ["src/", ""].into_iter().find(|dir| {
-            project.exists(&format!("{dir}pages.json")).unwrap_or(false)
-                && project
-                    .exists(&format!("{dir}manifest.json"))
-                    .unwrap_or(false)
-        }) else {
-            return vec![];
-        };
         let local = |r: ByteRange<usize>| Location {
             path: doc.path.clone(),
             range: Range::new(position(&doc.text, r.start), position(&doc.text, r.end)),
@@ -492,6 +484,11 @@ impl Providers for UniApp {
         let Some(relative) = path.strip_prefix(root).and_then(|p| p.strip_prefix('/')) else {
             return vec![];
         };
+        // @/、easycom、全局组件及导入链共用当前文档所属的源码目录。
+        let Some(dir) = crate::workspace::source_dir(&project, relative) else {
+            return vec![];
+        };
+        let dir = dir.as_str();
         let resolver = crate::symbols::Resolver {
             project: &project,
             dir,

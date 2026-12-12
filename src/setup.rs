@@ -45,15 +45,23 @@ impl UniApp {
     ) -> Result<Option<String>, Error> {
         let project = ctx.project().or_else(host::invoking_project);
         let selected = host::setting_string("runtimeTool").unwrap_or_else(|| "auto".into());
-        let program = if selected == "auto" {
+        // 自动识别与 Node 检查共用一次选择，避免检查时重复询问或读取其他工程。
+        let layout = if selected == "auto"
+            || (selected == H5_NODE
+                && id == "runtime-report"
+                && self.grants.contains(&format!("process:{H5_NODE}")))
+        {
             let project = project
                 .as_ref()
                 .ok_or_else(|| Error::Invalid("请打开 uni-app 项目，或在本页指定工具。".into()))?;
-            let layout = Layout::detect(project)?;
-            if layout.cli {
-                layout.manager
-            } else {
-                H5_NODE.into()
+            Some(Layout::resolve(project, ctx, None)?)
+        } else {
+            None
+        };
+        let program = if selected == "auto" {
+            match &layout {
+                Some(layout) if layout.cli => layout.manager.clone(),
+                _ => H5_NODE.into(),
             }
         } else {
             selected
@@ -74,14 +82,19 @@ impl UniApp {
                 "在“插件 → 已安装 → Uniapp Support”的 process:{program} 一行点“选择可执行文件…”。{help}"
             )));
         }
-        let report = self.check_tool(project.as_ref(), &program)?;
+        let report = self.check_tool(project.as_ref(), &program, layout.as_ref())?;
         // 0.1.58 PageAction 丢弃成功返回值，只把校验消息放在按钮下。使用非故障校验
         // 消息承载这个页面专用的报告，避免反复查看报告计入插件故障数。
         Err(Error::Invalid(report))
     }
 
     /// 帮助或版本命令只检查选中的工具。检查失败时保留进程输出供面板显示。
-    fn check_tool(&self, project: Option<&Project>, program: &str) -> Result<String, Error> {
+    fn check_tool(
+        &self,
+        project: Option<&Project>,
+        program: &str,
+        layout: Option<&Layout>,
+    ) -> Result<String, Error> {
         let (name, help) = tool_info(program);
         if self.grants.contains(&format!("process:{program}")) {
             let argument = if matches!(program, "hbuilderx-cli" | "wechat-cli") {
@@ -93,7 +106,10 @@ impl UniApp {
                 Error::Invalid(format!("请先打开并信任一个项目，再检查 {name}。"))
             })?;
             if program == H5_NODE {
-                check_h5_node(project, &h5_args(project, &project.root()?)?)?;
+                check_h5_node(
+                    project,
+                    &h5_args(project, layout.ok_or("请先选择 uni-app 工程。")?)?,
+                )?;
                 return Ok(format!("✓ 检查通过：{name} 可以使用。"));
             }
             match project.run_process(program, &[argument.into()], None) {
@@ -204,7 +220,8 @@ impl Views for UniApp {
                 .project()
                 .or_else(host::invoking_project)
                 .ok_or("请先打开 uni-app 项目。")?;
-            let layout = Layout::detect(&project)?;
+            // 面板首次加载时选工程，后续操作沿用这次选择，避免焦点变化导致检查其他工程。
+            let layout = Layout::resolve(&project, ctx, request["cwd"].as_str())?;
             let mut programs = vec![];
             if layout.cli {
                 if !matches!(layout.manager.as_str(), "npm" | "pnpm" | "yarn") {
@@ -227,14 +244,16 @@ impl Views for UniApp {
                         json!({"id":program,"name":name,"help":help})
                     })
                     .collect();
-                return Ok(json!({"tools":tools}));
+                return Ok(json!({"tools":tools, "cwd":layout.root}));
             }
             let program = request["tool"]
                 .as_str()
                 .filter(|v| programs.contains(v))
                 .ok_or("请选择当前项目中的工具。")?;
             match request["op"].as_str() {
-                Some("check") => Ok(json!({"message":self.check_tool(Some(&project), program)?})),
+                Some("check") => {
+                    Ok(json!({"message":self.check_tool(Some(&project), program, Some(&layout))?}))
+                }
                 Some("choose") => {
                     host::open_permissions()?;
                     Ok(

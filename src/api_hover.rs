@@ -29,14 +29,12 @@ impl HoverProvider for UniApp {
         let name = &doc.text[start..end];
         let index = DOCS.binary_search_by_key(&name, |(key, _)| *key).ok()?;
         let project = host::project_of(&doc.path)?;
-        if !["", "src/"].iter().any(|dir| {
-            project.exists(&format!("{dir}pages.json")).unwrap_or(false)
-                && project
-                    .exists(&format!("{dir}manifest.json"))
-                    .unwrap_or(false)
-        }) {
-            return None;
-        }
+        let root = project.root().ok()?.replace('\\', "/");
+        let path = doc.path.replace('\\', "/");
+        let relative = path
+            .strip_prefix(root.trim_end_matches('/'))?
+            .strip_prefix('/')?;
+        crate::workspace::source_dir(&project, relative)?;
         let (script, base, ty) = if doc.language == "vue" {
             let blocks = component(&doc.text, usize::MAX)?.scripts;
             let b = blocks.into_iter().find(|b| b.range.contains(&cursor))?;

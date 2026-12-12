@@ -6,6 +6,7 @@ mod pages;
 mod setup;
 mod styles;
 mod symbols;
+mod workspace;
 use openidea_plugin::{
     Context, Error, Invocation, NotificationLevel, PickItem, Plugin, PluginRunConfiguration,
     Project, RunConfigurations, host, register_plugin,
@@ -29,6 +30,10 @@ pub struct UniApp {
 
 /// 保留脚本和包管理器，以便生成配置与实际点击运行时使用同一种识别规则。
 struct Layout {
+    // dir 是相对工作区的工程前缀（非空时以 / 结尾），root 是交给外部工具的绝对路径。
+    dir: String,
+    root: String,
+    in_src: bool,
     cli: bool,
     manager: String,
     scripts: Value,
@@ -37,13 +42,10 @@ struct Layout {
 const H5_NODE: &str = "hbuilderx-node";
 
 /// 将版本和项目目录作为独立参数传入固定启动脚本，兼容带 BOM、注释的 manifest。
-fn h5_args(project: &Project, root: &str) -> Result<Vec<String>, Error> {
-    let manifest = if project.exists("manifest.json")? {
-        "manifest.json"
-    } else {
-        "src/manifest.json"
-    };
-    let source = project.read_file(manifest)?;
+fn h5_args(project: &Project, layout: &Layout) -> Result<Vec<String>, Error> {
+    let src = if layout.in_src { "src/" } else { "" };
+    let manifest = format!("{}{src}manifest.json", layout.dir);
+    let source = project.read_file(&manifest)?;
     let Some(jsonc_parser::JsonValue::Object(config)) =
         jsonc_parser::parse_to_value(source.trim_start_matches('\u{feff}'), &Default::default())
             .map_err(|e| format!("{manifest} 解析失败：{e}"))?
@@ -64,29 +66,32 @@ fn h5_args(project: &Project, root: &str) -> Result<Vec<String>, Error> {
         include_str!("standalone-h5.cjs").into(),
         "--".into(),
         version.into(),
-        root.into(),
+        layout.root.clone(),
     ])
 }
 
 impl Layout {
     /// HBuilderX 项目常有 npm 依赖，只有源码布局或 uni 脚本才能把它识别为 CLI 工程。
-    fn detect(project: &Project) -> Result<Self, Error> {
-        let exists = |path| project.exists(path).unwrap_or(false);
-        let in_src = exists("src/pages.json") && exists("src/manifest.json");
-        if !in_src
-            && !(exists("pages.json")
-                && exists("manifest.json")
-                && (exists("App.vue") || exists("App.nvue")))
-        {
-            return Err("当前目录不是 uni-app 工程，请打开包含项目配置的根目录。".into());
+    fn detect(project: &Project, dir: &str) -> Result<Self, Error> {
+        let exists = |path: &str| project.exists(&format!("{dir}{path}")).unwrap_or(false);
+        let in_src = workspace::source_layout(project, dir).ok_or_else(|| {
+            format!("工作目录 {dir} 不是 uni-app 工程，请选择包含 pages.json 或 src/pages.json 的工程根目录。")
+        })?;
+        let mut root = project.root()?.replace('\\', "/");
+        if !dir.is_empty() {
+            root = format!(
+                "{}/{}",
+                root.trim_end_matches('/'),
+                dir.trim_end_matches('/')
+            );
         }
         let pkg: Value = if exists("package.json") {
             serde_json::from_str(
                 project
-                    .read_file("package.json")?
+                    .read_file(&format!("{dir}package.json"))?
                     .trim_start_matches('\u{feff}'),
             )
-            .map_err(|e| format!("package.json 格式错误：{e}"))?
+            .map_err(|e| format!("{dir}package.json 格式错误：{e}"))?
         } else {
             Value::Null
         };
@@ -124,6 +129,9 @@ impl Layout {
             })
             .to_owned();
         Ok(Self {
+            dir: dir.to_owned(),
+            root,
+            in_src,
             cli: in_src || uni_script,
             manager,
             scripts,
@@ -132,9 +140,9 @@ impl Layout {
 
     /// 生成实际运行的参数数组。所有平台名、选项和脚本名均来自固定表。
     fn command(&self, id: &str, project: &Project) -> Result<(String, Vec<String>), Error> {
-        let root = project.root()?;
+        let root = &self.root;
         if !self.cli && id == "uni-web" {
-            return Ok((H5_NODE.into(), h5_args(project, &root)?));
+            return Ok((H5_NODE.into(), h5_args(project, self)?));
         }
         let (verb, platform, script) = match id {
             "uni-web" => ("launch", "web", "dev:h5"),
@@ -171,7 +179,7 @@ impl Layout {
             }
             return Ok((self.manager.clone(), vec!["run".into(), script.into()]));
         }
-        let mut args = vec![verb, platform, "--project", &root];
+        let mut args = vec![verb, platform, "--project", root];
         if verb == "publish" {
             args.extend(match platform {
                 "web" => ["--webHosting", "false"],
@@ -192,7 +200,7 @@ impl RunConfigurations for UniApp {
         let Some(project) = host::project_of(root) else {
             return vec![];
         };
-        let Ok(layout) = Layout::detect(&project) else {
+        let Ok(layout) = Layout::detect(&project, "") else {
             return vec![];
         };
         TARGETS
@@ -322,12 +330,19 @@ impl Plugin for UniApp {
             .project()
             .or_else(host::invoking_project)
             .ok_or("请先打开 uni-app 工程。")?;
-        let root = project.root()?;
-        let layout = Layout::detect(&project)?;
+        // 保存的配置始终以自己的工作目录为准，切换编辑器不会改变它启动的工程。
+        let layout = match id {
+            "prepare" => Layout::resolve(&project, ctx, Some(snap["cwd"].as_str().unwrap_or("")))?,
+            "wechat" => Layout::resolve(&project, ctx, None)?,
+            "run-h5" => Layout::detect(&project, "")?,
+            _ => return Err(Error::NotFound(id.into())),
+        };
+        let root = &layout.root;
+        let dir = &layout.dir;
         if id == "run-h5" {
             // 清单注册的入口在进程授权后立即可用，沿用原生 Run 窗口和停止按钮。
             self.require_tool(H5_NODE, "运行 H5")?;
-            host::start_run("uni-web", &h5_args(&project, &root)?, false)?;
+            host::start_run("uni-web", &h5_args(&project, &layout)?, false)?;
             return Ok(None);
         }
         let wx_dir = if layout.cli {
@@ -336,8 +351,10 @@ impl Plugin for UniApp {
             "unpackage/dist/dev/mp-weixin"
         };
         if id == "wechat" {
-            if !project.exists(&format!("{wx_dir}/app.json"))? {
-                return Err(format!("请先运行微信小程序，等待生成 {wx_dir}/app.json。").into());
+            if !project.exists(&format!("{dir}{wx_dir}/app.json"))? {
+                return Err(
+                    format!("请先运行微信小程序，等待生成 {dir}{wx_dir}/app.json。").into(),
+                );
             }
             self.require_tool("wechat-cli", "打开微信开发者工具")?;
             let wx_path = format!("{root}/{wx_dir}");
@@ -350,9 +367,6 @@ impl Plugin for UniApp {
                 setup::permission_tip(format!("请为 wechat-cli 选择微信开发者工具的 cli.bat（macOS 为 cli），或手动导入 {wx_path}。{e}"))
             })?;
             return Ok(None);
-        }
-        if id != "prepare" {
-            return Err(Error::NotFound(id.into()));
         }
         let detected = snap["id"]
             .as_str()
@@ -371,7 +385,7 @@ impl Plugin for UniApp {
         let builtin_h5 =
             detected == Some("uni-web") && snap["detected"] == true && target == "uni-web";
         let (program, mut args) = if builtin_h5 {
-            (H5_NODE.into(), h5_args(&project, &root)?)
+            (H5_NODE.into(), h5_args(&project, &layout)?)
         } else {
             layout.command(target, &project)?
         };
@@ -385,7 +399,7 @@ impl Plugin for UniApp {
             // 短检查能在 Run 中报告绑错 Node 或缺少编译器；开发服务交给宿主管理。
             setup::check_h5_node(&project, &args)?;
         } else if program == "hbuilderx-cli" {
-            hx(&project, &["project", "open", "--path", &root])?;
+            hx(&project, &["project", "open", "--path", root])?;
             if target == "uni-android" {
                 let serial = android_device(&hx(
                     &project,
@@ -407,8 +421,10 @@ impl Plugin for UniApp {
                     );
                 }
             }
-        } else if !project.exists("node_modules")? && !project.exists(".pnp.cjs")? {
-            return Err(format!("缺少项目依赖，请先在项目根目录执行 {program} install。").into());
+        } else if !project.exists(&format!("{dir}node_modules"))?
+            && !project.exists(&format!("{dir}.pnp.cjs"))?
+        {
+            return Err(format!("缺少项目依赖，请先在 {root} 执行 {program} install。").into());
         }
         if layout.cli && target == "uni-weixin" {
             host::notify(

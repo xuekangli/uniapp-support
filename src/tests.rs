@@ -127,7 +127,7 @@ fn component_tags_open_the_imported_file() {
     let mock = MockHost::install();
     let root = "E:/中文 工程";
     mock.set_project_root(Some(root));
-    for dir in ["", "src/"] {
+    for dir in ["", "src/", "ColorUI-UniApp/", "apps/商城 A/src/"] {
         for path in [
             "pages.json",
             "manifest.json",
@@ -303,7 +303,7 @@ fn cli_matrix() {
     mock.add_file("package.json", "{}");
     let p = host::project_of(root).unwrap();
     assert!(
-        Layout::detect(&p)
+        Layout::detect(&p, "")
             .unwrap()
             .command("uni-web", &p)
             .unwrap_err()
@@ -354,6 +354,16 @@ fn page_navigation() {
         line[..line.find("pages/a").unwrap()].encode_utf16().count() as u32
     );
     assert_eq!(links[1].target, "src/pkg/detail.nvue");
+    // 相同页面在多个工程中出现时，只允许在当前清单所在目录查找。
+    mock.add_file("apps/商城/src/manifest.json", "{}");
+    mock.add_file("apps/商城/src/pages/a.vue", "");
+    let nested = Document {
+        path: "/project/apps/商城/src/pages.json".into(),
+        ..doc
+    };
+    let links = UniApp::default().document_links(&nested);
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].target, "apps/商城/src/pages/a.vue");
 }
 
 /// 验证 Run 启动前的真实命令入口：先导入工程，设备选择取消时不返回可执行命令。
@@ -504,7 +514,7 @@ fn settings_page_controls_runtime() {
     );
     mock.set_setting("packageManager", r#""npm""#);
     assert_eq!(
-        Layout::detect(&project)
+        Layout::detect(&project, "")
             .unwrap()
             .command("uni-web", &project)
             .unwrap(),
@@ -1070,7 +1080,7 @@ fn official_api_hover_in_uni_projects() {
             Some("showToast"),
         ),
         (
-            "src/",
+            "apps/商城 A/src/",
             "typescript",
             "api.ts",
             "export const load = () => uni?.re|quest({url:'/api'})",
@@ -1251,4 +1261,180 @@ fn named_slot_outlets() {
             "{html}"
         );
     }
+}
+
+/// 复现父目录打开 workspace、用户配置 color-h5 指向 ColorUI-UniApp 的场景。
+#[test]
+fn saved_working_directory_controls_h5_and_build() {
+    let mock = MockHost::install().with_capabilities(&[
+        "project.read",
+        "process:hbuilderx-node",
+        "process:hbuilderx-cli",
+    ]);
+    mock.set_project_root(Some("D:/Hbuildx/workspace"));
+    for dir in ["", "ColorUI-UniApp/"] {
+        for file in ["App.vue", "pages.json", "manifest.json"] {
+            mock.add_file(&format!("{dir}{file}"), "{}");
+        }
+    }
+    mock.add_file("manifest.json", r#"{"vueVersion":3}"#);
+    mock.open_editor("D:/Hbuildx/workspace/App.vue", "vue", "", &[]);
+    mock.on_process(H5_NODE, |args, _| {
+        assert_eq!(
+            &args[3..],
+            ["2", "D:/Hbuildx/workspace/ColorUI-UniApp", "check"]
+        );
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "H5 编译器：test".into(),
+            stderr: String::new(),
+        })
+    });
+    mock.on_process("hbuilderx-cli", |args, _| {
+        assert_eq!(
+            args,
+            [
+                "project",
+                "open",
+                "--path",
+                "D:/Hbuildx/workspace/ColorUI-UniApp"
+            ]
+        );
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    });
+    let mut plugin = UniApp {
+        grants: vec![
+            "process:hbuilderx-node".into(),
+            "process:hbuilderx-cli".into(),
+        ],
+    };
+    let ctx = mock.invocation();
+    for cwd in [
+        "D:/Hbuildx/workspace/ColorUI-UniApp",
+        r"d:\Hbuildx\workspace\ColorUI-UniApp\",
+        "$PROJECT_DIR$/ColorUI-UniApp",
+        "./ColorUI-UniApp",
+    ] {
+        let snap = json!({"id":"user:5af148091","name":"color-h5","cwd":cwd});
+        let result = plugin
+            .run_command("prepare", &ctx, Some(&snap.to_string()))
+            .unwrap()
+            .unwrap();
+        let patch: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(patch["cwd"], "D:/Hbuildx/workspace/ColorUI-UniApp");
+        assert_eq!(patch["args"][4], patch["cwd"]);
+        assert_eq!(patch["command"], H5_NODE);
+    }
+    let snap = json!({"cwd":"ColorUI-UniApp","params":{"uniTarget":"uni-build-web"}});
+    let result = plugin
+        .run_command("prepare", &ctx, Some(&snap.to_string()))
+        .unwrap()
+        .unwrap();
+    let patch: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(patch["args"][3], "D:/Hbuildx/workspace/ColorUI-UniApp");
+    // 不回退到能运行的父工程，也不能越过工作区边界。
+    for cwd in [
+        "missing",
+        "../ColorUI-UniApp",
+        "D:/Hbuildx/workspace2/ColorUI-UniApp",
+        "E:/demo",
+    ] {
+        let snap = json!({"cwd":cwd}).to_string();
+        assert!(plugin.run_command("prepare", &ctx, Some(&snap)).is_err());
+    }
+    assert_eq!(mock.process_runs().len(), 5);
+}
+
+/// 仅从 CLI 子工程读取脚本、包管理器和依赖。微信工具跟随编辑中的工程。
+#[test]
+fn child_cli_dependencies_and_wechat_output() {
+    let mock = MockHost::install().with_capabilities(&[
+        "project.read",
+        "process:pnpm",
+        "process:wechat-cli",
+    ]);
+    for path in [
+        "node_modules",
+        "yarn.lock",
+        "apps/商城 A/src/pages.json",
+        "apps/商城 A/src/manifest.json",
+        "apps/商城 A/pnpm-lock.yaml",
+    ] {
+        mock.add_file(path, "{}");
+    }
+    mock.add_file(
+        "apps/商城 A/package.json",
+        r#"{"scripts":{"dev:mp-weixin":"uni"}}"#,
+    );
+    mock.add_file("package.json", "broken");
+    let mut plugin = UniApp {
+        grants: vec!["process:pnpm".into(), "process:wechat-cli".into()],
+    };
+    let snap = Some(r#"{"cwd":"apps/商城 A","params":{"uniTarget":"uni-weixin"}}"#);
+    let ctx = mock.invocation();
+    assert!(
+        plugin
+            .run_command("prepare", &ctx, snap)
+            .unwrap_err()
+            .to_string()
+            .contains("pnpm install")
+    );
+    mock.add_dir("apps/商城 A/node_modules");
+    let result = plugin.run_command("prepare", &ctx, snap).unwrap().unwrap();
+    let patch: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(patch["cwd"], "/project/apps/商城 A");
+    assert_eq!(patch["command"], "pnpm");
+    assert_eq!(patch["args"], json!(["run", "dev:mp-weixin"]));
+    mock.open_editor("/project/apps/商城 A/src/App.vue", "vue", "", &[]);
+    mock.add_file("dist/dev/mp-weixin/app.json", "{}");
+    assert!(plugin.run_command("wechat", &ctx, None).is_err());
+    mock.add_file("apps/商城 A/dist/dev/mp-weixin/app.json", "{}");
+    plugin.run_command("wechat", &ctx, None).unwrap();
+    assert_eq!(
+        mock.terminals()[0].args[2],
+        "/project/apps/商城 A/dist/dev/mp-weixin"
+    );
+}
+
+/// 排除依赖和编译产物；有多个候选时只有用户选中的项目可以启动。
+#[test]
+fn workspace_picker_handles_single_multiple_and_cancel() {
+    let mock = MockHost::install();
+    let ctx = mock.invocation();
+    let project = ctx.project().unwrap();
+    for dir in [
+        "A",
+        "node_modules/B",
+        "dist/C",
+        "A/unpackage/D",
+        "A/uni_modules/E",
+    ] {
+        for file in ["pages.json", "manifest.json", "App.nvue"] {
+            mock.add_file(&format!("{dir}/{file}"), "{}");
+        }
+    }
+    assert_eq!(
+        Layout::resolve(&project, &ctx, Some("")).unwrap().root,
+        "/project/A"
+    );
+    for file in ["pages.json", "manifest.json"] {
+        mock.add_file(&format!("nested/B/src/{file}"), "{}");
+    }
+    assert!(matches!(
+        Layout::resolve(&project, &ctx, Some("/project")),
+        Err(Error::Cancelled)
+    ));
+    mock.answer_next_prompt(Some(&["1"]));
+    let layout = Layout::resolve(&project, &ctx, Some(".")).unwrap();
+    assert_eq!(layout.root, "/project/nested/B");
+    assert!(layout.cli);
+    mock.open_editor("/project/A/pages/home.vue", "vue", "", &[]);
+    assert_eq!(
+        Layout::resolve(&project, &ctx, None).unwrap().root,
+        "/project/A"
+    );
 }

@@ -4,6 +4,7 @@
 <label>运行目标<select id="target">
 <option value="uni-web">运行 H5</option><option value="uni-weixin">运行微信小程序</option><option value="uni-android">运行 Android</option>
 <option value="uni-build-web">构建 Web 静态文件</option><option value="uni-build-weixin">构建微信小程序代码</option><option value="uni-build-android">构建 Android 本地资源</option></select></label>
+<p style="font-size: 13px; line-height: 1.5">多项目工作区可用「工作目录」指定子工程，例如 <code>$PROJECT_DIR$/my-app</code>。CLI 工程选包含 package.json 的目录。</p>
 <script>
 const field = document.getElementById("target");
 const form = openidea.runConfig;
@@ -14,6 +15,7 @@ function show(config) {
 }
 form.onChange(show);
 Promise.resolve(form.get()).then(show);
+// 仅修改目标，保留宿主的工作目录和其他参数。
 field.onchange = async () => {
   const config = await form.get();
   form.patch({params: {...config.params, uniTarget: field.value}});

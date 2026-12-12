@@ -4,7 +4,7 @@
 
 Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序和 Android。
 
-**0.1.9 新功能**　HBuilderX 工程可以在 HBuilderX 关闭时运行 H5，支持 Vue 2 和 Vue 3。首次授权 HBuilderX 内置 Node 后，直接点「运行 H5」即可启动，已有配置可以继续使用。[查看更新说明](./CHANGELOG.md)
+**0.2.0 新功能**　支持在一个工作区中运行和编辑多个 uni-app 子工程。已为每个配置指定工作目录的用户可以直接沿用原配置。[查看更新说明](./CHANGELOG.md)
 
 兼容基准为 OpenIDEA 0.1.58（插件 API 1.21），主要验证环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
 
@@ -22,10 +22,22 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 1. 打开 **设置 → 插件 → 插件市场**，搜索 **Uniapp Support** 并安装。已安装的用户可在插件详情的 **新功能** 标签查看当前版本的变化。
 2. 如需安装指定版本，可使用本地构建的 `.oiplugin`，或从 [GitHub Releases](https://github.com/xuekangli/uniapp-support/releases) 下载已发布版本及其校验文件。在插件设置页点击齿轮，选择 **管理插件 → 从插件包文件安装…**。安装后即可使用编辑功能；首次运行 H5 时再继续后两步。
-3. 打开并信任 uni-app **项目根目录**。对源码位于 `src/` 的 CLI 工程，打开同时包含 `package.json` 和 `src/` 的目录。进入 **设置 → 插件 → Uniapp Support → 运行环境**，保留 **当前项目的主要工具**，点 **检查工具**。结果直接显示在按钮下方。
+3. 打开并信任 uni-app **项目根目录**，或按下文[多项目工作区](#多项目工作区)的说明打开上级目录。对源码位于 `src/` 的 CLI 工程，打开同时包含 `package.json` 和 `src/` 的目录。进入 **设置 → 插件 → Uniapp Support → 运行环境**，保留 **当前项目的主要工具**，点 **检查工具**。结果直接显示在按钮下方。
    - 显示需要绑定时，点同页的 **选择程序文件…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 工程运行 H5 时，在 **H5 独立编译器** 一行选择安装目录里的 `plugins/node/node.exe`。选「全局」后其他项目可复用。授权后即可点运行。
    - OpenIDEA 0.1.58 的设置按钮只给校验提示提供页内文字位置，检查报告会使用这个位置和颜色。请以“检查通过”或“需要配置”的文字为准。包管理器和固定安卓设备偏好在 **高级设置**。
 4. 关闭设置，在主窗口顶部选择 **Uniapp Support · 运行 H5**，点击 ▶。根布局项目也可以点 **工具 → Uniapp Support · 运行 H5**；CLI 工程用 **运行 H5（项目脚本）** 执行项目自己的 `dev:h5`。等 Run 窗口显示编译完成，打开日志中的本地地址预览。修改页面后可在同一窗口观察重新编译，结束时点击停止。
+
+## 多项目工作区
+
+例如打开的目录是 `D:/Hbuildx/workspace`，里面有 `ColorUI-UniApp` 和 `apps/商城` 两个项目。
+
+1. 打开顶部的 **编辑运行配置**，添加 **Uniapp Support**，命名为 `color-h5`，目标选 **运行 H5**。
+2. 将 **工作目录** 设为 `D:/Hbuildx/workspace/ColorUI-UniApp`，也可填写 `$PROJECT_DIR$/ColorUI-UniApp` 或 `ColorUI-UniApp`。已有配置指向该目录时无需重建。
+3. 为另一个项目新建一条配置，工作目录填 `apps/商城`。CLI 工程选包含 `package.json` 和 `src` 的目录。保存后在顶部切换配置即可运行。
+
+直接打开单工程仍可使用自动生成的运行配置。打开父目录时，按需添加上述配置。若工作目录留空或指向工作区根目录，插件先检查根目录本身，再从工作区索引中查找子工程。只有一个时直接使用，有多个时弹出列表。若工程未被索引，请直接指定工作目录。显式指定的子目录无效时会停止启动，避免运行其他项目。
+
+编辑器中的组件、页面、`@/` 导入和 uni API 提示按文件所属工程解析。检查运行环境、打开微信开发产物时，建议先打开目标工程的源文件。
 
 ## 运行与本地构建
 
@@ -59,7 +71,7 @@ CLI 默认在 `dist/build/` 下生成生产产物，微信开发产物在 `dist/
 
 | 现象 | 处理方法 |
 | --- | --- |
-| 顶部没有 uni-app 运行配置 | 检查打开的目录。HBuilderX 工程根目录应有 `pages.json`、`manifest.json` 和 `App.vue` 或 `App.nvue`；常规 CLI 工程在 `src/` 下有这两个 JSON 文件。 |
+| 顶部没有 uni-app 运行配置 | 多项目工作区请按上文添加配置并指定工作目录。HBuilderX 工程根目录应有 `pages.json`、`manifest.json` 和 `App.vue` 或 `App.nvue`；常规 CLI 工程在 `src/` 下有这两个 JSON 文件。 |
 | 已勾选 HBuilderX，仍提示找不到 `hbuilderx-cli` | 到 **运行环境 → 选择程序文件…**，在授权页的 `process:hbuilderx-cli` 一行点 **选择可执行文件…**，选中 HBuilderX 的 CLI 后重新检查。选择「全局」可跨项目复用。 |
 | CLI 提示缺少依赖或运行脚本 | 缺依赖时在含 `package.json` 的目录执行 `npm install`、`pnpm install` 或 `yarn install`。缺脚本时，对照上表检查 `package.json` 的 `scripts` 是否包含该目标。 |
 | 微信能编译，但开发者工具没有打开 | 等待生成 `app.json`，再用微信开发者工具导入上文对应的微信开发产物目录。 |
@@ -86,8 +98,8 @@ rustup target add wasm32-wasip2
 cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.58 ide-host --bin openidea-plugin
 cargo test --locked
 openidea-plugin build
-openidea-plugin pack . --out dist/lixuekang.uniapp-0.1.9.oiplugin
-openidea-plugin check dist/lixuekang.uniapp-0.1.9.oiplugin
+openidea-plugin pack . --out dist/lixuekang.uniapp-0.2.0.oiplugin
+openidea-plugin check dist/lixuekang.uniapp-0.2.0.oiplugin
 ```
 
 需要更新悬停资料时，可在插件仓库执行 `npm install --prefix .local/api-metadata --ignore-scripts --legacy-peer-deps typescript@5.9.3 @dcloudio/types@3.4.32`，再执行 `node scripts/generate-api-docs.cjs`。生成的索引随源码提交，正常构建和使用插件都无需执行此步骤。
@@ -105,7 +117,7 @@ $keyPath = "$env:USERPROFILE/.openidea-signing/lixuekang-openidea.key"
 New-Item -ItemType Directory -Force (Split-Path $keyPath) | Out-Null
 if (!(Test-Path -LiteralPath $keyPath)) { openidea-plugin keygen $keyPath }
 New-Item -ItemType Directory -Force release | Out-Null
-$package = "release/lixuekang.uniapp-0.1.9.oiplugin"
+$package = "release/lixuekang.uniapp-0.2.0.oiplugin"
 openidea-plugin build
 if ($LASTEXITCODE -ne 0) { throw "插件构建失败" }
 openidea-plugin pack . --publisher lixuekang --key $keyPath --out $package
@@ -116,7 +128,7 @@ $hash = (Get-FileHash $package -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path $package -Leaf)" | Set-Content "$package.sha256" -Encoding ascii
 ```
 
-把签名包和对应的 SHA-256 附到 GitHub 的 `v0.1.9` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
+把签名包和对应的 SHA-256 附到 GitHub 的 `v0.2.0` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
 
 ## 许可证
 
