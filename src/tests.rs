@@ -243,7 +243,7 @@ fn component_tags_setup_and_easycom() {
         );
     }
 }
-/// HBuilderX 根布局可以安装业务 npm 依赖，每个目标仍使用 HBuilderX。
+/// 根布局即使安装业务依赖也使用独立编译器。动态配置延迟到运行时生成参数。
 #[test]
 fn hbuilder_and_plain_vue() {
     let mock = MockHost::install();
@@ -253,13 +253,23 @@ fn hbuilder_and_plain_vue() {
     for f in ["pages.json", "manifest.json"] {
         mock.add_file(f, "{}");
     }
-    let configs = UniApp::default().configurations("/project");
-    // H5 已由清单注册；同一项目不能再返回同 ID 的临时入口。
-    assert_eq!(configs.len(), 5);
-    for c in configs {
-        assert_ne!(c.id, "uni-web");
-        assert_eq!(c.program, "hbuilderx-cli");
-        assert!(c.args.contains(&"/project".to_string()));
+    // 模拟动态列表丢失的状态。六个固定入口不依赖重新扫描，也不重复出现在动态列表。
+    assert!(UniApp::default().configurations("/project").is_empty());
+    let manifest = include_str!("../plugin.toml");
+    for (id, title) in TARGETS {
+        let entries: Vec<_> = manifest
+            .split("[[contributes.runDetectors]]")
+            .skip(1)
+            .map(|block| block.split("[[").next().unwrap())
+            .filter(|block| block.contains(&format!("id = \"{id}\"")))
+            .collect();
+        assert_eq!(entries.len(), 1, "{id}");
+        assert!(entries[0].contains(title) && entries[0].contains("command = \"hbuilderx-node\""));
+        assert!(entries[0].contains("\"pages.json\""));
+        assert_eq!(
+            entries[0].contains("\"src/pages.json\""),
+            id == "uni-android"
+        );
     }
 }
 
@@ -285,16 +295,15 @@ fn cli_matrix() {
             &json!({"scripts":scripts,"packageManager":pm}).to_string(),
         );
         let cfg = UniApp::default().configurations(root);
-        assert_eq!(cfg.len(), 6);
-        assert_eq!(cfg[0].id, "uni-web-script");
-        assert_eq!(cfg[2].program, "hbuilderx-cli");
-        assert_eq!(cfg[2].args.last().unwrap(), root);
+        assert_eq!(cfg.len(), 5);
+        assert!(cfg.iter().all(|c| c.id.ends_with("-script")));
+        assert_eq!(cfg[1].id, "uni-weixin-script");
         for (i, s) in [
             (0, "dev:h5"),
             (1, "dev:mp-weixin"),
-            (3, "build:h5"),
-            (4, "build:mp-weixin"),
-            (5, script),
+            (2, "build:h5"),
+            (3, "build:mp-weixin"),
+            (4, script),
         ] {
             assert_eq!(cfg[i].program, expected);
             assert_eq!(cfg[i].args, ["run", s]);
@@ -312,18 +321,16 @@ fn cli_matrix() {
     );
 }
 
-/// 设备数据含时间戳；空列表和未知格式必须阻止启动，单设备固定传 udid。
+/// 没有设备时只监听编译，单设备自动选中。
 #[test]
 fn device_selection() {
     let _mock = MockHost::install();
-    assert!(android_device("12:01 {\"success\":true,\"devices\":[]}").is_err());
+    assert_eq!(android_device(r#"{"devices":[]}"#).unwrap(), None);
     assert!(android_device("invalid").is_err());
     assert_eq!(
-        android_device(
-            r#"12:01 {"success":true,"devices":[{"name":"Pixel","udid":"emulator-5554"}]}"#
-        )
-        .unwrap(),
-        "emulator-5554"
+        android_device(r#"{"success":true,"devices":[{"name":"Pixel","udid":"emulator-5554"}]}"#)
+            .unwrap(),
+        Some(("emulator-5554".into(), false))
     );
 }
 
@@ -366,43 +373,44 @@ fn page_navigation() {
     assert_eq!(links[0].target, "apps/商城/src/pages/a.vue");
 }
 
-/// 验证 Run 启动前的真实命令入口：先导入工程，设备选择取消时不返回可执行命令。
+/// Android 使用内置 Node 选择设备，取消时不启动同步和编译。
 #[test]
 fn prepare_android_and_cancel() {
-    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-cli"]);
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-node"]);
     for f in ["pages.json", "manifest.json", "App.vue"] {
         mock.add_file(f, "{}");
     }
-    mock.on_process("hbuilderx-cli",|args,_| {
-        let stdout = if args[0]=="devices" {
-            r#"12:01 {"success":true,"devices":[{"name":"One","udid":"A"},{"name":"Two","udid":"B"}]}"#
-        } else {"项目导入成功"};
-        Ok(openidea_plugin::ProcessOutput{status:Some(0),stdout:stdout.into(),stderr:String::new()})
+    mock.on_process(HX_NODE, |args, _| {
+        let stdout = if args.len() == 2 {
+            r#"{"devices":[{"name":"One","udid":"A"},{"name":"Two","udid":"B"}]}"#
+        } else {
+            "uni-app 编译器：test"
+        };
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: stdout.into(),
+            stderr: String::new(),
+        })
     });
     let snap = r#"{"id":"plugin:lixuekang.uniapp:uni-android"}"#;
     mock.answer_next_prompt(Some(&["B"]));
     let mut plugin = UniApp {
-        grants: vec!["process:hbuilderx-cli".into()],
+        grants: vec!["process:hbuilderx-node".into()],
+        ..Default::default()
     };
     let result = plugin
         .run_command("prepare", &mock.invocation(), Some(snap))
         .unwrap()
         .unwrap();
     let result: Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(
-        result["args"],
-        json!([
-            "launch",
-            "app-android",
-            "--project",
-            "/project",
-            "--deviceId",
-            "B"
-        ])
-    );
-    assert_eq!(
-        mock.process_runs()[0].args,
-        ["project", "open", "--path", "/project"]
+    assert_eq!(result["command"], HX_NODE);
+    assert_eq!(result["args"][5], "uni-android");
+    assert_eq!(result["args"][7], "B");
+    assert!(
+        result["args"][1]
+            .as_str()
+            .unwrap()
+            .contains("PushResources")
     );
     mock.answer_next_prompt(None);
     assert_eq!(
@@ -421,6 +429,7 @@ fn cli_preflight_errors() {
     let snap = r#"{"id":"plugin:lixuekang.uniapp:uni-web"}"#;
     let mut plugin = UniApp {
         grants: vec!["process:npm".into()],
+        ..Default::default()
     };
     let mut run = || plugin.run_command("prepare", &mock.invocation(), Some(snap));
     mock.add_file("package.json", "{}");
@@ -482,12 +491,12 @@ fn settings_page_controls_runtime() {
     let project = host::project_of("/project").unwrap();
     let ctx = mock.invocation();
     let snap = Some(r#"{"id":"plugin:lixuekang.uniapp:uni-web"}"#);
-    plugin.grants.push(format!("process:{H5_NODE}"));
-    mock.on_process(H5_NODE, |args, _| {
+    plugin.grants.push(format!("process:{HX_NODE}"));
+    mock.on_process(HX_NODE, |args, _| {
         assert_eq!(args.last().unwrap(), "check");
         Ok(openidea_plugin::ProcessOutput {
             status: Some(0),
-            stdout: "H5 编译器：test".into(),
+            stdout: "uni-app 编译器：test".into(),
             stderr: String::new(),
         })
     });
@@ -495,10 +504,10 @@ fn settings_page_controls_runtime() {
         mock.add_file("manifest.json", manifest);
         let reply = plugin.run_command("prepare", &ctx, snap).unwrap().unwrap();
         let run: Value = serde_json::from_str(&reply).unwrap();
-        assert_eq!(run["command"], H5_NODE);
+        assert_eq!(run["command"], HX_NODE);
         assert_eq!(run["args"][3], expected);
         assert_eq!(run["args"][4], "/project");
-        assert_eq!(run["args"].as_array().unwrap().len(), 5);
+        assert_eq!(run["args"].as_array().unwrap().len(), 7);
     }
     mock.add_file("manifest.json", r#"{"vueVersion":"4"}"#);
     assert!(
@@ -522,7 +531,7 @@ fn settings_page_controls_runtime() {
     );
     let devices = r#"{"success":true,"devices":[{"udid":"A"},{"udid":"B"}]}"#;
     mock.set_setting("androidDevice", r#""B""#);
-    assert_eq!(android_device(devices).unwrap(), "B");
+    assert_eq!(android_device(devices).unwrap(), Some(("B".into(), false)));
     mock.set_setting("androidDevice", r#""missing""#);
     assert!(
         android_device(devices)
@@ -549,10 +558,10 @@ fn h5_after_grant_uses_static_entry_without_discovery() {
             ..Default::default()
         })
         .unwrap();
-    mock.on_process(H5_NODE, |_, _| {
+    mock.on_process(HX_NODE, |_, _| {
         Ok(openidea_plugin::ProcessOutput {
             status: Some(0),
-            stdout: "H5 编译器：test".into(),
+            stdout: "uni-app 编译器：test".into(),
             stderr: String::new(),
         })
     });
@@ -560,11 +569,11 @@ fn h5_after_grant_uses_static_entry_without_discovery() {
     mock.add_file("package.json", r#"{"scripts":{"dev:h5":"uni"}}"#);
     let reply = plugin.run_command("prepare", &ctx, snap).unwrap().unwrap();
     let run: Value = serde_json::from_str(&reply).unwrap();
-    assert_eq!(run["command"], H5_NODE);
+    assert_eq!(run["command"], HX_NODE);
     assert_eq!(run["args"][3], "2");
     mock.set_run_configurations(vec![PluginRunConfiguration {
         id: "uni-web".into(),
-        program: H5_NODE.into(),
+        program: HX_NODE.into(),
         ..Default::default()
     }]);
     plugin.run_command("run-h5", &ctx, None).unwrap();
@@ -576,12 +585,13 @@ fn h5_after_grant_uses_static_entry_without_discovery() {
 #[test]
 fn environment_dialog_reports_in_place() {
     use openidea_plugin::views::{ViewEvent, Views};
-    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-cli"]);
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:wechat-cli"]);
     for path in ["App.vue", "pages.json", "manifest.json"] {
         mock.add_file(path, "{}");
     }
     let mut plugin = UniApp {
-        grants: vec!["process:hbuilderx-cli".into()],
+        grants: vec!["process:wechat-cli".into()],
+        ..Default::default()
     };
     let mut request = |op: &str, tool: &str| -> Value {
         let payload = json!({"op":op, "tool":tool, "seq":7}).to_string();
@@ -596,36 +606,36 @@ fn environment_dialog_reports_in_place() {
         assert_eq!(reply["seq"], 7);
         reply
     };
-    assert_eq!(request("load", "")["tools"][0]["id"], H5_NODE);
-    mock.on_process("hbuilderx-cli", |_, _| {
+    assert_eq!(request("load", "")["tools"][0]["id"], HX_NODE);
+    mock.on_process("wechat-cli", |_, _| {
         Err(Error::Failed(
-            "hbuilderx-cli was not found on PATH when this permission was allowed".into(),
+            "wechat-cli was not found on PATH when this permission was allowed".into(),
         ))
     });
     assert!(
-        request("check", "hbuilderx-cli")["message"]
+        request("check", "wechat-cli")["message"]
             .as_str()
             .unwrap()
-            .contains("cli.exe")
+            .contains("cli.bat")
     );
     assert_eq!(mock.opened_permissions(), 0);
     assert!(
-        request("choose", "hbuilderx-cli")["message"]
+        request("choose", "wechat-cli")["message"]
             .as_str()
             .unwrap()
             .contains("授权页")
     );
     assert_eq!(mock.opened_permissions(), 1);
-    mock.on_process("hbuilderx-cli", |args, _| {
-        assert_eq!(args, ["--help"]);
+    mock.on_process("wechat-cli", |args, _| {
+        assert_eq!(args, ["open", "--help"]);
         Ok(openidea_plugin::ProcessOutput {
             status: Some(0),
-            stdout: String::new(),
+            stdout: "open --project".into(),
             stderr: String::new(),
         })
     });
     assert!(
-        request("check", "hbuilderx-cli")["message"]
+        request("check", "wechat-cli")["message"]
             .as_str()
             .unwrap()
             .contains("可以使用")
@@ -662,28 +672,29 @@ fn runtime_settings_actions_return_inline_diagnostics() {
     }
     let mut plugin = UniApp {
         grants: vec!["process:hbuilderx-node".into(), "process:npm".into()],
+        ..Default::default()
     };
     let ctx = mock.invocation();
     let mut action = |id| match plugin.run_command(id, &ctx, None) {
         Err(Error::Invalid(message)) => message,
         other => panic!("设置按钮没有返回页内校验信息：{other:?}"),
     };
-    mock.on_process(H5_NODE, |_, _| {
+    mock.on_process(HX_NODE, |_, _| {
         Err(Error::Failed(
             "was not found on PATH when this permission was allowed".into(),
         ))
     });
-    assert!(action("runtime-report").contains("需要配置：H5 独立编译器"));
+    assert!(action("runtime-report").contains("需要配置：uni-app 独立编译器"));
     assert_eq!(mock.opened_permissions(), 0);
-    mock.on_process(H5_NODE, |args, _| {
+    mock.on_process(HX_NODE, |args, _| {
         assert_eq!(args.last().unwrap(), "check");
         Ok(openidea_plugin::ProcessOutput {
             status: Some(0),
-            stdout: "H5 编译器：test".into(),
+            stdout: "uni-app 编译器：test".into(),
             stderr: String::new(),
         })
     });
-    assert!(action("runtime-report").contains("检查通过：H5 独立编译器"));
+    assert!(action("runtime-report").contains("检查通过：uni-app 独立编译器"));
     for path in ["src/pages.json", "src/manifest.json"] {
         mock.add_file(path, "{}");
     }
@@ -1266,11 +1277,7 @@ fn named_slot_outlets() {
 /// 复现父目录打开 workspace、用户配置 color-h5 指向 ColorUI-UniApp 的场景。
 #[test]
 fn saved_working_directory_controls_h5_and_build() {
-    let mock = MockHost::install().with_capabilities(&[
-        "project.read",
-        "process:hbuilderx-node",
-        "process:hbuilderx-cli",
-    ]);
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-node"]);
     mock.set_project_root(Some("D:/Hbuildx/workspace"));
     for dir in ["", "ColorUI-UniApp/"] {
         for file in ["App.vue", "pages.json", "manifest.json"] {
@@ -1279,38 +1286,17 @@ fn saved_working_directory_controls_h5_and_build() {
     }
     mock.add_file("manifest.json", r#"{"vueVersion":3}"#);
     mock.open_editor("D:/Hbuildx/workspace/App.vue", "vue", "", &[]);
-    mock.on_process(H5_NODE, |args, _| {
-        assert_eq!(
-            &args[3..],
-            ["2", "D:/Hbuildx/workspace/ColorUI-UniApp", "check"]
-        );
+    mock.on_process(HX_NODE, |args, _| {
+        assert_eq!(&args[3..5], ["2", "D:/Hbuildx/workspace/ColorUI-UniApp"]);
         Ok(openidea_plugin::ProcessOutput {
             status: Some(0),
-            stdout: "H5 编译器：test".into(),
-            stderr: String::new(),
-        })
-    });
-    mock.on_process("hbuilderx-cli", |args, _| {
-        assert_eq!(
-            args,
-            [
-                "project",
-                "open",
-                "--path",
-                "D:/Hbuildx/workspace/ColorUI-UniApp"
-            ]
-        );
-        Ok(openidea_plugin::ProcessOutput {
-            status: Some(0),
-            stdout: String::new(),
+            stdout: "uni-app 编译器：test".into(),
             stderr: String::new(),
         })
     });
     let mut plugin = UniApp {
-        grants: vec![
-            "process:hbuilderx-node".into(),
-            "process:hbuilderx-cli".into(),
-        ],
+        grants: vec!["process:hbuilderx-node".into()],
+        ..Default::default()
     };
     let ctx = mock.invocation();
     for cwd in [
@@ -1327,7 +1313,7 @@ fn saved_working_directory_controls_h5_and_build() {
         let patch: Value = serde_json::from_str(&result).unwrap();
         assert_eq!(patch["cwd"], "D:/Hbuildx/workspace/ColorUI-UniApp");
         assert_eq!(patch["args"][4], patch["cwd"]);
-        assert_eq!(patch["command"], H5_NODE);
+        assert_eq!(patch["command"], HX_NODE);
     }
     let snap = json!({"cwd":"ColorUI-UniApp","params":{"uniTarget":"uni-build-web"}});
     let result = plugin
@@ -1335,7 +1321,8 @@ fn saved_working_directory_controls_h5_and_build() {
         .unwrap()
         .unwrap();
     let patch: Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(patch["args"][3], "D:/Hbuildx/workspace/ColorUI-UniApp");
+    assert_eq!(patch["args"][4], "D:/Hbuildx/workspace/ColorUI-UniApp");
+    assert_eq!(patch["args"][5], "uni-build-web");
     // 不回退到能运行的父工程，也不能越过工作区边界。
     for cwd in [
         "missing",
@@ -1373,6 +1360,7 @@ fn child_cli_dependencies_and_wechat_output() {
     mock.add_file("package.json", "broken");
     let mut plugin = UniApp {
         grants: vec!["process:pnpm".into(), "process:wechat-cli".into()],
+        ..Default::default()
     };
     let snap = Some(r#"{"cwd":"apps/商城 A","params":{"uniTarget":"uni-weixin"}}"#);
     let ctx = mock.invocation();
@@ -1436,5 +1424,292 @@ fn workspace_picker_handles_single_multiple_and_cancel() {
     assert_eq!(
         Layout::resolve(&project, &ctx, None).unwrap().root,
         "/project/A"
+    );
+}
+
+/// HBuilderX 根布局的六个目标共用内置 Node，预检以外不再依赖桌面 CLI。
+#[test]
+fn all_targets_are_standalone_with_only_node() {
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-node"]);
+    for f in ["App.vue", "pages.json", "manifest.json"] {
+        mock.add_file(f, "{}");
+    }
+    mock.on_process(HX_NODE, |args, _| {
+        assert!(args.iter().all(|a| a.len() <= 4096));
+        let stdout = if args.len() == 2 {
+            r#"{"devices":[]}"#
+        } else {
+            "uni-app 编译器：test"
+        };
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: stdout.into(),
+            stderr: String::new(),
+        })
+    });
+    let mut plugin = UniApp {
+        grants: vec!["process:hbuilderx-node".into()],
+        ..Default::default()
+    };
+    for (target, _) in TARGETS {
+        let snap = json!({"id":format!("plugin:lixuekang.uniapp:{target}"),"detected":true});
+        let reply = plugin
+            .run_command("prepare", &mock.invocation(), Some(&snap.to_string()))
+            .unwrap()
+            .unwrap();
+        let patch: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(patch["command"], HX_NODE);
+        assert_eq!(patch["args"][5], target);
+        assert_eq!(patch["args"][6], "root");
+        assert_eq!(patch["args"].as_array().unwrap().len(), 7);
+    }
+    assert!(mock.subscriptions().is_empty());
+    assert!(mock.terminals().is_empty());
+}
+
+/// 微信只跟随当前工作区的对应进程。分块成功行、重复热更新、停止及启动取消都应正确收尾。
+#[test]
+fn wechat_opens_once_on_matching_success_and_unsubscribes() {
+    use openidea_plugin::EventKind;
+    let caps = [
+        "project.read",
+        "process:wechat-cli",
+        "run.output",
+        "process:npm",
+    ];
+    let mock = MockHost::install().with_capabilities(&caps);
+    mock.on_process("wechat-cli", |_, _| {
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "open --project".into(),
+            stderr: String::new(),
+        })
+    });
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    let ctx = mock.invocation();
+    let event = |kind: &str, body: Value| Event::Other {
+        kind: kind.into(),
+        data: body.to_string(),
+    };
+    let output = |id: &str, text: &str| {
+        event(
+            "run-output",
+            json!({"runId":id,"stream":"stdout","text":text}),
+        )
+    };
+    for (key, dir) in [
+        ("plugin:lixuekang.uniapp:target:9a1d", "子工程 A"),
+        ("user:b", "B"),
+    ] {
+        for file in [
+            "src/pages.json",
+            "src/manifest.json",
+            "node_modules",
+            "dist/dev/mp-weixin/app.json",
+            "dist/dev/mp-weixin/project.config.json",
+        ] {
+            mock.add_file(&format!("{dir}/{file}"), "{}");
+        }
+        mock.add_file(
+            &format!("{dir}/package.json"),
+            r#"{"scripts":{"dev:mp-weixin":"uni"}}"#,
+        );
+        let snap = json!({"id":key,"kind":"plugin:lixuekang.uniapp:target","cwd":dir,"params":{"uniTarget":"uni-weixin"}});
+        plugin
+            .run_command("prepare", &ctx, Some(&snap.to_string()))
+            .unwrap();
+        plugin.handle_events(
+            &[event("run-started", json!({"id":dir,"config":key}))],
+            &ctx,
+        );
+    }
+    assert!(mock.subscriptions().contains(&EventKind::RunOutput));
+    plugin.handle_events(
+        &[
+            output("unrelated", "DONE  Build complete."),
+            output("子工程 A", "ERROR failed\n"),
+            output("子工程 A", "DONE  Build com"),
+        ],
+        &ctx,
+    );
+    assert!(mock.terminals().is_empty());
+    plugin.handle_events(
+        &[
+            output("子工程 A", "plete. Watching for changes...\n"),
+            output("子工程 A", "DONE  Build complete."),
+        ],
+        &ctx,
+    );
+    assert_eq!(mock.terminals().len(), 1);
+    assert_eq!(
+        mock.terminals()[0].args,
+        ["open", "--project", "/project/子工程 A/dist/dev/mp-weixin"]
+    );
+    assert_eq!(mock.timers().len(), 1);
+    plugin.handle_events(
+        &[
+            event("run-exited", json!({"id":"B"})),
+            output("B", "DONE  Build complete."),
+        ],
+        &ctx,
+    );
+    assert!(mock.subscriptions().is_empty() && mock.timers().is_empty());
+    assert_eq!(mock.terminals().len(), 1);
+    // 准备完成但宿主没有发出 run-started 时，定时回收挂起的订阅。
+    plugin
+        .wait_for_wechat(
+            &ctx.project().unwrap(),
+            &json!({"id":"user:a"}),
+            "dist/dev/mp-weixin",
+        )
+        .unwrap();
+    let timer = mock.timers().into_keys().next().unwrap();
+    plugin.handle_events(&[mock.fire_timer(&timer).unwrap()], &ctx);
+    assert!(mock.subscriptions().is_empty() && plugin.wechat.is_empty());
+}
+
+/// 安装标准基座必须经过确认，拒绝时仍允许在本地编译。
+#[test]
+fn android_base_install_requires_confirmation() {
+    let mock = MockHost::install();
+    let devices = r#"{"base":true,"devices":[{"udid":"emulator-5554","installed":false}]}"#;
+    mock.answer_next_prompt(None);
+    assert_eq!(android_device(devices).unwrap(), None);
+    mock.answer_next_prompt(Some(&["yes"]));
+    assert_eq!(
+        android_device(devices).unwrap(),
+        Some(("emulator-5554".into(), true))
+    );
+}
+
+/// 已授权但路径未绑定时，检查结果与运行时通知都要说明如何修复，编译仍然可以开始。
+#[test]
+fn wechat_binding_diagnostics_and_saved_config() {
+    let caps = [
+        "project.read",
+        "process:hbuilderx-node",
+        "process:wechat-cli",
+        "run.output",
+    ];
+    let mock = MockHost::install().with_capabilities(&caps);
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|v| v.to_string()).collect(),
+        ..Default::default()
+    };
+    for file in ["App.vue", "pages.json", "manifest.json"] {
+        mock.add_file(&format!("示例/{file}"), "{}");
+    }
+    mock.open_editor("/project/示例/App.vue", "vue", "", &[]);
+    mock.on_process(HX_NODE, |args, _| {
+        assert_eq!(args[5], "uni-weixin");
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "uni-app 编译器：test".into(),
+            stderr: String::new(),
+        })
+    });
+    mock.on_process("wechat-cli", |_, _| {
+        Err(Error::Failed(
+            "was not found on PATH when this permission was allowed".into(),
+        ))
+    });
+    let ctx = mock.invocation();
+    let report = plugin
+        .run_command("wechat-report", &ctx, None)
+        .unwrap_err()
+        .to_string();
+    for needle in [
+        "示例",
+        "独立编译器可用",
+        "未绑定",
+        "cli.bat",
+        "服务端口",
+        "已授权 run.output",
+    ] {
+        assert!(report.contains(needle), "{report}");
+    }
+    plugin.run_command("create-wechat", &ctx, None).unwrap();
+    let saved = mock.saved_run_configs();
+    let (id, draft) = saved.first_key_value().unwrap();
+    assert_eq!(draft.cwd.as_deref(), Some("/project/示例"));
+    assert_eq!(draft.type_id, "target");
+    assert_eq!(draft.params, [("uniTarget".into(), "uni-weixin".into())]);
+    assert_eq!(mock.opened_edit_configurations(), [Some(id.clone())]);
+    let snap =
+        json!({"id":id, "detected":false, "cwd":draft.cwd, "params":{"uniTarget":"uni-weixin"}});
+    let patch = plugin
+        .run_command("prepare", &ctx, Some(&snap.to_string()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&patch).unwrap()["command"],
+        HX_NODE
+    );
+    assert!(mock.timers().is_empty());
+    let notices = mock.notifications_with_actions();
+    let warning = &notices[0];
+    assert!(
+        warning
+            .notification
+            .body
+            .contains("示例/unpackage/dist/dev/mp-weixin")
+    );
+    assert!(
+        warning.notification.body.contains("cli.bat")
+            && !warning.notification.body.contains("run.output")
+    );
+    assert_eq!(warning.actions[0].command, "permissions");
+    mock.on_process("wechat-cli", |_, _| {
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "node --help".into(),
+            stderr: String::new(),
+        })
+    });
+    assert!(
+        plugin
+            .wechat_cli_issue(&ctx.project().unwrap())
+            .unwrap()
+            .contains("未提供微信")
+    );
+}
+
+/// 升级前的 CLI 微信项和重载后失效的脚本项均不得将包管理器参数传给内置 Node。
+#[test]
+fn cli_after_reload_prompts_until_scripts_are_listed() {
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:npm"]);
+    let mut plugin = UniApp {
+        grants: vec!["process:npm".into()],
+        ..Default::default()
+    };
+    for file in ["src/manifest.json", "src/pages.json", "node_modules"] {
+        mock.add_file(file, "{}");
+    }
+    mock.add_file("package.json", r#"{"scripts":{"dev:mp-weixin":"uni"}}"#);
+    let ctx = mock.invocation();
+    let snap = |id: &str| {
+        json!({"id":format!("plugin:lixuekang.uniapp:{id}"),"command":"npm","detected":true})
+            .to_string()
+    };
+    for id in ["uni-weixin", "uni-weixin-script"] {
+        assert!(
+            plugin
+                .run_command("prepare", &ctx, Some(&snap(id)))
+                .unwrap_err()
+                .to_string()
+                .contains("项目脚本")
+        );
+    }
+    plugin.configurations("/project");
+    let patch = plugin
+        .run_command("prepare", &ctx, Some(&snap("uni-weixin-script")))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&patch).unwrap()["args"],
+        json!(["run", "dev:mp-weixin"])
     );
 }

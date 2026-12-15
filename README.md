@@ -4,7 +4,7 @@
 
 Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序和 Android。
 
-**0.2.0 新功能**　支持在一个工作区中运行和编辑多个 uni-app 子工程。已为每个配置指定工作目录的用户可以直接沿用原配置。[查看更新说明](./CHANGELOG.md)
+**0.2.1 新功能**　HBuilderX 可以保持关闭。H5、微信小程序和 Android 均支持独立编译与监听，三个本地构建目标也无需打开 HBuilderX。微信小程序首次编译成功后可自动打开微信开发者工具。重新授权后可沿用 HBuilderX 工程的运行配置，新增微信环境检查和一键新建配置。[查看更新说明](./CHANGELOG.md)
 
 兼容基准为 OpenIDEA 0.1.58（插件 API 1.21），主要验证环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
 
@@ -12,20 +12,30 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 | 你要做什么 | 需要准备 |
 | --- | --- |
-| 运行 HBuilderX 工程的 H5 | 安装含对应 uni-app 编译器的 HBuilderX，首次选择其内置 Node（Windows 为 `plugins/node/node.exe`）。之后直接在 OpenIDEA 运行，HBuilderX 可以关闭。 |
-| HBuilderX 工程的微信、Android 和本地构建 | 启动 HBuilderX，绑定安装目录中的 `cli.exe`。 |
-| 运行 CLI 工程的 H5 或微信小程序 | 安装项目需要的 Node.js 版本，在工程根目录用项目指定的 npm、pnpm 或 Yarn 安装依赖。插件会读取 `packageManager` 或锁文件。 |
-| 在微信开发者工具中预览 | 安装微信开发者工具。需要由 IDE 打开时，在微信开发者工具中启用 CLI 服务端口；也可在编译结束后手动导入产物目录。 |
-| 运行到 Android | 两种工程都需要 HBuilderX，以及已开启 USB 调试并授权的手机或已启动的模拟器。 |
+| 运行或构建 HBuilderX 工程 | 安装包含对应 Vue 2 或 Vue 3 编译器的 HBuilderX，在 OpenIDEA 绑定其内置 Node。无需启动 HBuilderX 或绑定 `cli.exe`。 |
+| 用项目脚本运行或构建 CLI 工程 | 安装工程指定的 Node.js 及依赖，按 `packageManager` 或锁文件授权 npm、pnpm 或 Yarn。 |
+| 自动打开微信开发者工具 | 安装微信开发者工具并启用服务端口，在 OpenIDEA 授权 `run.output` 和 `process:wechat-cli`，后者指向微信开发者工具的 `cli.bat`。 |
+| Android 监听编译及真机运行 | 两种工程均使用 HBuilderX 内置 Node。真机同步还需配套的 App 真机运行扩展、已授权 USB 调试的 Android 手机或模拟器。 |
 
 ## 安装插件并第一次运行 H5
 
 1. 打开 **设置 → 插件 → 插件市场**，搜索 **Uniapp Support** 并安装。已安装的用户可在插件详情的 **新功能** 标签查看当前版本的变化。
 2. 如需安装指定版本，可使用本地构建的 `.oiplugin`，或从 [GitHub Releases](https://github.com/xuekangli/uniapp-support/releases) 下载已发布版本及其校验文件。在插件设置页点击齿轮，选择 **管理插件 → 从插件包文件安装…**。安装后即可使用编辑功能；首次运行 H5 时再继续后两步。
 3. 打开并信任 uni-app **项目根目录**，或按下文[多项目工作区](#多项目工作区)的说明打开上级目录。对源码位于 `src/` 的 CLI 工程，打开同时包含 `package.json` 和 `src/` 的目录。进入 **设置 → 插件 → Uniapp Support → 运行环境**，保留 **当前项目的主要工具**，点 **检查工具**。结果直接显示在按钮下方。
-   - 显示需要绑定时，点同页的 **选择程序文件…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 工程运行 H5 时，在 **H5 独立编译器** 一行选择安装目录里的 `plugins/node/node.exe`。选「全局」后其他项目可复用。授权后即可点运行。
+   - 显示需要绑定时，点同页的 **选择程序文件…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 工程在 **uni-app 独立编译器** 一行选择安装目录里的 `plugins/node/node.exe`。选「全局」后其他项目可复用。授权后即可点运行。
    - OpenIDEA 0.1.58 的设置按钮只给校验提示提供页内文字位置，检查报告会使用这个位置和颜色。请以“检查通过”或“需要配置”的文字为准。包管理器和固定安卓设备偏好在 **高级设置**。
 4. 关闭设置，在主窗口顶部选择 **Uniapp Support · 运行 H5**，点击 ▶。根布局项目也可以点 **工具 → Uniapp Support · 运行 H5**；CLI 工程用 **运行 H5（项目脚本）** 执行项目自己的 `dev:h5`。等 Run 窗口显示编译完成，打开日志中的本地地址预览。修改页面后可在同一窗口观察重新编译，结束时点击停止。
+
+## 配置和运行微信小程序
+
+已安装早期 0.2.1 测试包时，请从本地插件包文件重新安装修复版，重新打开工程。可通过「运行环境」中是否出现 **检查微信运行环境** 按钮来区分同版本的两个包。
+
+1. 打开 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页。HBuilderX 工程选中 `process:hbuilderx-node` 并绑定安装目录下的 `plugins/node/node.exe`。以前为 H5 授权过的用户可复用该绑定。
+2. 若希望自动打开开发者工具，勾选 `run.output`，并把 `process:wechat-cli` 绑定到微信开发者工具目录中的 `cli.bat`（macOS 选 `cli`）。在微信开发者工具的安全设置中开启服务端口。未授权时仍可监听编译。
+3. 在 **工具 → Uniapp Support：配置运行环境** 点 **检查微信运行环境**。报告会列出当前工程、独立编译器或项目脚本和依赖、微信 CLI、运行日志授权。服务端口需要在微信开发者工具中确认。只勾选权限但未绑定文件时，点 **选择程序文件…**，在对应的权限行选择程序，再检查一次。
+4. 在顶部选择 **运行微信小程序**，CLI 工程选择 **运行微信小程序（项目脚本）**。要保存独立的运行配置，可在目标工程打开一个源文件，点 **工具 → Uniapp Support：新建微信小程序运行配置…**，核对自动填入的目标和工作目录。每次新建都会保留已有配置。
+5. 插件只在本次运行首次编译成功且输出目录含 `app.json` 和 `project.config.json` 时请求打开一次。保持 Run 窗口中的进程运行，保存源码会重新编译。点停止结束监听。
+6. 自动打开等待最多 5 分钟。若使用自定义脚本、输出路径或日志格式，可通过 **工具 → Uniapp Support：在微信开发者工具打开开发产物** 打开默认目录，或按 Run 日志手动导入。
 
 ## 多项目工作区
 
@@ -44,15 +54,15 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | 目标 | HBuilderX 工程 | CLI 工程 |
 | --- | --- | --- |
 | 运行 H5 | 用 HBuilderX 内置 Node 启动 Vue 2 / Vue 3 开发服务，可关闭 HBuilderX | 项目的 `dev:h5` |
-| 运行微信小程序 | HBuilderX 调用微信开发者工具 | `dev:mp-weixin` 监听编译，首次完成后使用 **工具 → Uniapp Support：在微信开发者工具打开开发产物** |
-| 运行 Android | HBuilderX 导入工程，查询设备并运行到真机或模拟器 | 同样通过 HBuilderX 安装和启动基座 |
-| 构建 Web 静态文件 | HBuilderX `publish web` | `build:h5` |
-| 构建微信小程序代码 | HBuilderX `publish mp-weixin` | `build:mp-weixin` |
-| 构建 Android 本地资源 | HBuilderX `publish app-android --type appResource` | Vue 3 常用 `build:app`，Vue 2 常用 `build:app-plus` |
+| 运行微信小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-weixin`，同样支持自动打开 |
+| 运行 Android | 内置 Node 监听编译，连接设备后同步到标准基座 | 同样使用内置 Node，从工程源码目录编译 |
+| 构建 Web 静态文件 | `unpackage/dist/build/h5/` | `build:h5` |
+| 构建微信小程序代码 | `unpackage/dist/build/mp-weixin/` | `build:mp-weixin` |
+| 构建 Android 本地资源 | `unpackage/dist/build/app-plus/` | Vue 3 常用 `build:app`，Vue 2 常用 `build:app-plus` |
 
-CLI 默认在 `dist/build/` 下生成生产产物，微信开发产物在 `dist/dev/mp-weixin/`。HBuilderX 默认在 `unpackage/` 下生成资源，微信开发产物在 `unpackage/dist/dev/mp-weixin/`。自定义脚本或输出目录时，以 Run 日志为准。
+**运行**持续监听，**构建**生成生产资源后退出。微信开发目录为 `unpackage/dist/dev/mp-weixin/`，CLI 工程默认为 `dist/dev/mp-weixin/`。CLI 生产构建默认写入 `dist/build/`。构建不会自动上传微信代码或部署 Web。
 
-**Android 构建生成供原生工程打包的资源**。要获得可安装的 APK，还需完成原生打包或云打包。网页部署、微信上传也分别在相应平台完成。HBuilderX 本地发行可能需要登录 DCloud，并使用该账号有权限的应用标识。
+**Android** 的开发资源位于 `unpackage/dist/dev/app-plus/`。没有可用设备时仍可编译，连接后重新运行即可选择设备。多台设备可在启动时选择，也可以在高级设置指定序列号。缺少标准基座时会先询问是否安装，跳过安装后仅编译。同步使用 HBuilderX 安装内的 ADB 和标准基座运行模块，可能受版本和设备授权影响。生产构建生成本地打包资源，生成 APK 还需原生打包或云打包。
 
 ## 编辑支持
 
@@ -71,10 +81,11 @@ CLI 默认在 `dist/build/` 下生成生产产物，微信开发产物在 `dist/
 
 | 现象 | 处理方法 |
 | --- | --- |
-| 顶部没有 uni-app 运行配置 | 多项目工作区请按上文添加配置并指定工作目录。HBuilderX 工程根目录应有 `pages.json`、`manifest.json` 和 `App.vue` 或 `App.nvue`；常规 CLI 工程在 `src/` 下有这两个 JSON 文件。 |
-| 已勾选 HBuilderX，仍提示找不到 `hbuilderx-cli` | 到 **运行环境 → 选择程序文件…**，在授权页的 `process:hbuilderx-cli` 一行点 **选择可执行文件…**，选中 HBuilderX 的 CLI 后重新检查。选择「全局」可跨项目复用。 |
+| 出现 <code>the plugin that detected this configuration is no longer enabled</code> | 确认插件已启用。旧版在重新授权后可能丢失自动检测的入口。安装修复版后重新打开工程，重新选择运行目标。CLI 工程选带「项目脚本」的目标，微信也可通过工具菜单新建配置。 |
+| 顶部没有 uni-app 运行配置 | 多项目工作区请按上文添加配置并指定工作目录。先在工具菜单检查当前项目的运行环境并绑定对应程序。HBuilderX 工程根目录应有 `pages.json`、`manifest.json` 和 `App.vue` 或 `App.nvue`；常规 CLI 工程在 `src/` 下有这两个 JSON 文件。 |
+| 提示未打开 HBuilderX 或要求执行 `cli open` | 检查已启用的插件是否为 0.2.1 或更高版本，重新选择当前版本的运行配置，确认内置 Node 授权有效。 |
 | CLI 提示缺少依赖或运行脚本 | 缺依赖时在含 `package.json` 的目录执行 `npm install`、`pnpm install` 或 `yarn install`。缺脚本时，对照上表检查 `package.json` 的 `scripts` 是否包含该目标。 |
-| 微信能编译，但开发者工具没有打开 | 等待生成 `app.json`，再用微信开发者工具导入上文对应的微信开发产物目录。 |
+| 微信能编译，但开发者工具没有打开 | 核对 `run.output` 和 `process:wechat-cli` 授权、服务端口、登录状态及终端提示。也可直接导入开发产物目录。 |
 | Android 找不到设备 | 确认手机已接受 USB 调试授权，或模拟器已启动。高级设置中的设备序列号通常留空，一台设备会自动选中，多台时可选择。 |
 
 ## 插件权限
@@ -82,10 +93,10 @@ CLI 默认在 `dist/build/` 下生成生产产物，微信开发产物在 `dist/
 | 权限 | 用途及 Windows 配置 |
 | --- | --- |
 | `project.read` | 识别项目、读取脚本与清单，查找页面、组件及符号声明，识别 uni API 的使用位置。 |
-| `process:hbuilderx-node` | 独立运行 H5。选择 HBuilderX 安装目录中的 `plugins/node/node.exe`，插件从同一安装中查找编译器和 Sass 扩展。 |
-| `process:hbuilderx-cli` | 在插件权限的可执行文件选择器中绑定 HBuilderX 安装目录的 `cli.exe`。用于项目导入、设备枚举、运行与本地发行。 |
+| `process:hbuilderx-node` | 使用内置 Node 运行 Vue 2 / Vue 3 编译器和 Sass 扩展。运行 Android 时还会使用同一安装的 ADB 和真机模块检查设备、同步资源及启动标准基座。 |
+| `run.output` | 可选。宿主提供受信任工程的运行和调试输出。插件仅在等待微信首次编译时订阅，按工作区及运行编号识别完成提示，成功、退出或超时后取消订阅，不写入磁盘或上传。 |
 | `process:npm`、`process:pnpm`、`process:yarn` | 按工程的 `packageManager` 或锁文件调用已有脚本；只需授权实际使用的工具。Windows 可选择对应的 `.cmd`。先在工程根目录安装项目依赖。 |
-| `process:wechat-cli` | 用工具菜单打开已生成的微信工程，Windows 绑定微信开发者工具目录的 `cli.bat`。 |
+| `process:wechat-cli` | 首次编译后自动打开或使用工具菜单打开微信工程，Windows 绑定微信开发者工具目录的 `cli.bat`。 |
 
 插件按参数数组调用工具，外部程序会运行项目自身的构建代码。工具升级后 OpenIDEA 可能要求重新核准可执行文件。网络访问与编译器的账号要求由外部工具管理。
 
@@ -98,13 +109,13 @@ rustup target add wasm32-wasip2
 cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.58 ide-host --bin openidea-plugin
 cargo test --locked
 openidea-plugin build
-openidea-plugin pack . --out dist/lixuekang.uniapp-0.2.0.oiplugin
-openidea-plugin check dist/lixuekang.uniapp-0.2.0.oiplugin
+openidea-plugin pack . --out dist/lixuekang.uniapp-0.2.1.oiplugin
+openidea-plugin check dist/lixuekang.uniapp-0.2.1.oiplugin
 ```
 
 需要更新悬停资料时，可在插件仓库执行 `npm install --prefix .local/api-metadata --ignore-scripts --legacy-peer-deps typescript@5.9.3 @dcloudio/types@3.4.32`，再执行 `node scripts/generate-api-docs.cjs`。生成的索引随源码提交，正常构建和使用插件都无需执行此步骤。
 
-通过 `python tests/standalone-h5.py "<HBuilderX 安装目录>/plugins/node/node.exe"` 可直接验证两个 Vue 版本的 H5 编译、SCSS、热更新与停止。
+通过 `python tests/standalone-h5.py "<HBuilderX 安装目录>/plugins/node/node.exe"` 可直接验证两个 Vue 版本的 H5 编译、SCSS、热更新与停止。用相同参数执行 `tests/standalone-targets.py` 可验证微信、Android 资源监听与三种生产构建。测试工程位于 `.local/`，不会安装手机基座。
 
 以上命令会在 `dist/` 下生成可从磁盘安装的本地测试包。开发时也可执行 `openidea-plugin link`，在设置的插件页重新扫描。执行 `node tests/make-fixtures.mjs` 会在 `.local/测试 工程/` 中生成 HBuilderX、Vue 2 CLI 和 Vue 3 CLI 示例。Vue 2 示例使用 `npm install --legacy-peer-deps`，Vue 3 示例使用 `npm install`。测试账号相关的发行或 Android 真机启动时，请使用自己的测试 AppID 和设备。
 
@@ -117,7 +128,7 @@ $keyPath = "$env:USERPROFILE/.openidea-signing/lixuekang-openidea.key"
 New-Item -ItemType Directory -Force (Split-Path $keyPath) | Out-Null
 if (!(Test-Path -LiteralPath $keyPath)) { openidea-plugin keygen $keyPath }
 New-Item -ItemType Directory -Force release | Out-Null
-$package = "release/lixuekang.uniapp-0.2.0.oiplugin"
+$package = "release/lixuekang.uniapp-0.2.1.oiplugin"
 openidea-plugin build
 if ($LASTEXITCODE -ne 0) { throw "插件构建失败" }
 openidea-plugin pack . --publisher lixuekang --key $keyPath --out $package
@@ -128,7 +139,7 @@ $hash = (Get-FileHash $package -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path $package -Leaf)" | Set-Content "$package.sha256" -Encoding ascii
 ```
 
-把签名包和对应的 SHA-256 附到 GitHub 的 `v0.2.0` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
+把签名包和对应的 SHA-256 附到 GitHub 的 `v0.2.1` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
 
 ## 许可证
 

@@ -1,7 +1,7 @@
 id = "lixuekang.uniapp"
 name = "Uniapp Support"
 icon = "icon.svg"
-version = "0.2.0"
+version = "0.2.1"
 change-notes-file = "CHANGELOG.md"
 description = "在 OpenIDEA 中运行和本地构建 uni-app，跳转到 Vue 声明、组件和页面，并插入 Vue 代码片段。"
 authors = ["lixuekang"]
@@ -12,16 +12,16 @@ wasm = "dist/plugin.wasm"
 
 [capabilities]
 required = ["project.read"]
-optional = ["process:hbuilderx-node", "process:hbuilderx-cli", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli"]
+optional = ["process:hbuilderx-node", "run.output", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli"]
 
 [capabilities.reasons]
 "project.read" = "识别工程，读取运行脚本、组件与本地模块，定位声明和页面源码。"
-"process:hbuilderx-node" = "独立运行 H5。选择 HBuilderX 安装目录内的 plugins/node/node.exe（macOS 为 node），即可在 HBuilderX 关闭时编译。"
-"process:hbuilderx-cli" = "微信运行、Android 真机运行和 HBuilderX 本地构建使用此项。选择 HBuilderX 安装目录中的 cli.exe（macOS 为 Contents/MacOS/cli）。"
+"process:hbuilderx-node" = "使用 HBuilderX 内置的 plugins/node/node.exe（macOS 为 node）独立编译 H5、微信和 Android。运行 Android 时还使用同一安装的 ADB 和标准基座同步资源。"
+"run.output" = "自动打开微信开发者工具时使用。仅在等待微信小程序首次编译完成时订阅运行日志，匹配对应运行的成功提示，不保存或上传日志。"
 "process:npm" = "使用 npm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 Node.js 目录中的 npm.cmd。"
 "process:pnpm" = "使用 pnpm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 pnpm.cmd。"
 "process:yarn" = "使用 Yarn 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 yarn.cmd。"
-"process:wechat-cli" = "从 IDE 打开微信小程序编译产物时使用。Windows 选微信开发者工具目录里的 cli.bat，手动导入产物可以跳过。"
+"process:wechat-cli" = "首次编译成功后自动打开微信小程序，或从工具菜单打开。Windows 选微信开发者工具目录里的 cli.bat，手动导入产物可以跳过。"
 
 [contributes.settings]
 title = "Uniapp Support"
@@ -34,6 +34,10 @@ schema = "settings/runtime.json"
 [[contributes.settings.pages.actions]]
 title = "检查工具"
 command = "runtime-report"
+
+[[contributes.settings.pages.actions]]
+title = "检查微信运行环境"
+command = "wechat-report"
 
 [[contributes.settings.pages.actions]]
 title = "选择程序文件…"
@@ -78,6 +82,11 @@ menu = "tools"
 command = "setup"
 
 [[contributes.commands]]
+id = "edit-configs"
+title = "Uniapp Support：编辑运行配置"
+when = "false"
+
+[[contributes.commands]]
 id = "permissions"
 title = "Uniapp Support：打开工具授权"
 
@@ -90,6 +99,49 @@ id = "uni-web"
 name = "Uniapp Support · 运行 H5"
 files = ["pages.json"]
 command = "hbuilderx-node"
+
+[[contributes.runDetectors]]
+id = "uni-weixin"
+name = "Uniapp Support · 运行微信小程序"
+files = ["pages.json"]
+command = "hbuilderx-node"
+
+[[contributes.runDetectors]]
+id = "uni-android"
+name = "Uniapp Support · 运行 Android"
+files = ["pages.json", "src/pages.json"]
+command = "hbuilderx-node"
+
+[[contributes.runDetectors]]
+id = "uni-build-web"
+name = "Uniapp Support · 构建 Web 静态文件"
+files = ["pages.json"]
+command = "hbuilderx-node"
+
+[[contributes.runDetectors]]
+id = "uni-build-weixin"
+name = "Uniapp Support · 构建微信小程序代码"
+files = ["pages.json"]
+command = "hbuilderx-node"
+
+[[contributes.runDetectors]]
+id = "uni-build-android"
+name = "Uniapp Support · 构建 Android 本地资源"
+files = ["pages.json"]
+command = "hbuilderx-node"
+
+[[contributes.commands]]
+id = "wechat-report"
+title = "Uniapp Support：检查微信运行环境"
+when = "false"
+
+[[contributes.commands]]
+id = "create-wechat"
+title = "Uniapp Support：新建微信小程序运行配置…"
+
+[[contributes.menus]]
+menu = "tools"
+command = "create-wechat"
 
 # 新安装时即使当前窗口尚未列出运行配置，也可以从工具菜单直接启动。
 [[contributes.commands]]
@@ -107,7 +159,7 @@ id = "target"
 label = "Uniapp Support"
 icon = "icon.svg"
 web = "web/run.html"
-height = 120
+height = 188
 matchConfigPrefix = "uni-"
 prepareCommand = "prepare"
 
