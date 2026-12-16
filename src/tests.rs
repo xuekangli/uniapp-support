@@ -659,9 +659,9 @@ fn environment_dialog_reports_in_place() {
     );
 }
 
-/// 页内检查从设置按钮的实际命令进入，分别验证缺少路径、成功、选定其他工具和授权入口。
+/// 设置页检查通过通知反馈，不再用错误样式显示成功结果。
 #[test]
-fn runtime_settings_actions_return_inline_diagnostics() {
+fn runtime_settings_actions_show_inline_results() {
     let mock = MockHost::install().with_capabilities(&[
         "project.read",
         "process:hbuilderx-node",
@@ -676,8 +676,8 @@ fn runtime_settings_actions_return_inline_diagnostics() {
     };
     let ctx = mock.invocation();
     let mut action = |id| match plugin.run_command(id, &ctx, None) {
-        Err(Error::Invalid(message)) => message,
-        other => panic!("设置按钮没有返回页内校验信息：{other:?}"),
+        Err(Error::Failed(message)) => message,
+        other => panic!("设置按钮应在页内显示检查结果：{other:?}"),
     };
     mock.on_process(HX_NODE, |_, _| {
         Err(Error::Failed(
@@ -1560,15 +1560,15 @@ fn wechat_opens_once_on_matching_success_and_unsubscribes() {
     assert_eq!(mock.terminals().len(), 1);
     // 准备完成但宿主没有发出 run-started 时，定时回收挂起的订阅。
     plugin
-        .wait_for_wechat(
+        .wait_for_tools(
             &ctx.project().unwrap(),
             &json!({"id":"user:a"}),
-            "dist/dev/mp-weixin",
+            &[(Tool::Weixin, "dist/dev/mp-weixin".into(), None)],
         )
         .unwrap();
     let timer = mock.timers().into_keys().next().unwrap();
     plugin.handle_events(&[mock.fire_timer(&timer).unwrap()], &ctx);
-    assert!(mock.subscriptions().is_empty() && plugin.wechat.is_empty());
+    assert!(mock.subscriptions().is_empty() && plugin.devtools.is_empty());
 }
 
 /// 安装标准基座必须经过确认，拒绝时仍允许在本地编译。
@@ -1617,20 +1617,14 @@ fn wechat_binding_diagnostics_and_saved_config() {
         ))
     });
     let ctx = mock.invocation();
-    let report = plugin
-        .run_command("wechat-report", &ctx, None)
-        .unwrap_err()
-        .to_string();
-    for needle in [
-        "示例",
-        "独立编译器可用",
-        "未绑定",
-        "cli.bat",
-        "服务端口",
-        "已授权 run.output",
-    ] {
+    let report = match plugin.run_command("wechat-report", &ctx, None) {
+        Err(Error::Failed(message)) => message,
+        other => panic!("报告应直接显示在按钮旁：{other:?}"),
+    };
+    for needle in ["示例", "未绑定", "cli.bat"] {
         assert!(report.contains(needle), "{report}");
     }
+    assert!(!report.contains("服务端口"), "{report}");
     plugin.run_command("create-wechat", &ctx, None).unwrap();
     let saved = mock.saved_run_configs();
     let (id, draft) = saved.first_key_value().unwrap();
@@ -1650,7 +1644,7 @@ fn wechat_binding_diagnostics_and_saved_config() {
     );
     assert!(mock.timers().is_empty());
     let notices = mock.notifications_with_actions();
-    let warning = &notices[0];
+    let warning = notices.last().unwrap();
     assert!(
         warning
             .notification
@@ -1712,4 +1706,284 @@ fn cli_after_reload_prompts_until_scripts_are_listed() {
         serde_json::from_str::<Value>(&patch).unwrap()["args"],
         json!(["run", "dev:mp-weixin"])
     );
+}
+
+/// 支付宝运行、构建和双端目标识别自定义产物目录，只为项目实际存在的脚本生成配置。
+#[test]
+fn alipay_targets_use_scripts_and_custom_output_dir() {
+    let mock = MockHost::install();
+    for file in ["pages.json", "manifest.json", "App.vue"] {
+        mock.add_file(file, "{}");
+    }
+    mock.add_dir("node_modules");
+    mock.add_file(
+        "package.json",
+        r#"{"scripts":{
+            "dev:mp-weixin":"cross-env UNI_OUTPUT_DIR=./unpackage/dist/dev/mp-weixin NODE_ENV=development UNI_PLATFORM=mp-weixin vue-cli-service uni-build --watch",
+            "dev:mp-alipay":"cross-env UNI_OUTPUT_DIR=./unpackage/dist/dev/mp-alipay NODE_ENV=development UNI_PLATFORM=mp-alipay vue-cli-service uni-build --watch",
+            "dev:all":"node scripts/dual-cli.cjs",
+            "build:mp-weixin":"cross-env UNI_OUTPUT_DIR=./unpackage/dist/build/mp-weixin NODE_ENV=production UNI_PLATFORM=mp-weixin vue-cli-service uni-build",
+            "build:mp-alipay":"cross-env UNI_OUTPUT_DIR=./unpackage/dist/build/mp-alipay NODE_ENV=production UNI_PLATFORM=mp-alipay vue-cli-service uni-build"
+        }}"#,
+    );
+    let mut plugin = UniApp::default();
+    let configs = plugin.configurations("/project");
+    let ids: Vec<_> = configs.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "uni-weixin-script",
+            "uni-alipay-script",
+            "uni-both-script",
+            "uni-build-weixin-script",
+            "uni-build-alipay-script"
+        ]
+    );
+    assert_eq!(configs[1].name, "Uniapp Support · 运行支付宝小程序（项目脚本）");
+    assert_eq!(configs[1].args, ["run", "dev:mp-alipay"]);
+    assert_eq!(configs[2].args, ["run", "dev:all"]);
+    assert_eq!(configs[4].args, ["run", "build:mp-alipay"]);
+    let project = host::project_of("/project").unwrap();
+    let layout = Layout::detect(&project, "").unwrap();
+    assert!(layout.cli);
+    assert_eq!(layout.output_for("uni-weixin"), "unpackage/dist/dev/mp-weixin");
+    assert_eq!(layout.output_for("uni-alipay"), "unpackage/dist/dev/mp-alipay");
+    assert_eq!(layout.output_for("uni-build-alipay"), "unpackage/dist/build/mp-alipay");
+
+    // 没有 UNI_OUTPUT_DIR 时保持标准 CLI 默认目录。
+    mock.add_file("package.json", r#"{"scripts":{"dev:mp-alipay":"uni"}}"#);
+    let project = host::project_of("/project").unwrap();
+    let layout = Layout::detect(&project, "").unwrap();
+    assert_eq!(layout.output_for("uni-alipay"), "dist/dev/mp-alipay");
+}
+
+/// 支付宝首次编译成功后用 file URI 打开开发目录，自动打开时不重复弹窗。
+#[test]
+fn alipay_opens_once_on_matching_success() {
+    use openidea_plugin::EventKind;
+    let caps = [
+        "project.read",
+        "process:alipay-cli",
+        "run.output",
+        "process:npm",
+    ];
+    let mock = MockHost::install().with_capabilities(&caps);
+    for file in [
+        "pages.json",
+        "manifest.json",
+        "App.vue",
+        "node_modules",
+        "unpackage/dist/dev/mp-alipay/app.json",
+        "unpackage/dist/dev/mp-alipay/mini.project.json",
+    ] {
+        mock.add_file(file, "{}");
+    }
+    mock.add_file(
+        "package.json",
+        r#"{"scripts":{"dev:mp-alipay":"cross-env UNI_OUTPUT_DIR=./unpackage/dist/dev/mp-alipay NODE_ENV=development UNI_PLATFORM=mp-alipay vue-cli-service uni-build --watch"}}"#,
+    );
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    let ctx = mock.invocation();
+    let snap = r#"{"id":"user:a","cwd":"","params":{"uniTarget":"uni-alipay"}}"#;
+    let patch = plugin
+        .run_command("prepare", &ctx, Some(snap))
+        .unwrap()
+        .unwrap();
+    let patch: Value = serde_json::from_str(&patch).unwrap();
+    assert_eq!(patch["args"], json!(["run", "dev:mp-alipay"]));
+    assert!(mock.subscriptions().contains(&EventKind::RunOutput));
+    let event = |kind: &str, body: Value| Event::Other {
+        kind: kind.into(),
+        data: body.to_string(),
+    };
+    plugin.handle_events(
+        &[event("run-started", json!({"id":"run-1","config":"user:a"}))],
+        &ctx,
+    );
+    plugin.handle_events(
+        &[event(
+            "run-output",
+            json!({"runId":"run-1","stream":"stdout","text":"DONE  Build complete. The unpackage/dist/dev/mp-alipay directory is ready. Watching for changes...\n"}),
+        )],
+        &ctx,
+    );
+    assert_eq!(mock.terminals().len(), 1);
+    let terminal = &mock.terminals()[0];
+    assert_eq!(terminal.program, "alipay-cli");
+    assert_eq!(
+        terminal.args,
+        [
+            "--",
+            "--windowMode",
+            "lite",
+            "--projectUri",
+            "file:///project/unpackage/dist/dev/mp-alipay",
+            "--volDriverChannelName",
+            "HBuilderX",
+            "--volDriverLaunchMode",
+            "launchOnly"
+        ]
+    );
+    assert!(mock.subscriptions().is_empty() && mock.timers().is_empty());
+    assert_eq!(
+        crate::devtools::path_uri("/project/子工程 A/dist"),
+        "file:///project/%E5%AD%90%E5%B7%A5%E7%A8%8B%20A/dist"
+    );
+}
+
+/// 双端运行按输出行区分两个平台的编译完成，各自只打开一次。
+#[test]
+fn both_target_opens_wechat_and_alipay_independently() {
+    let caps = [
+        "project.read",
+        "process:wechat-cli",
+        "process:alipay-cli",
+        "run.output",
+        "process:npm",
+    ];
+    let mock = MockHost::install().with_capabilities(&caps);
+    mock.on_process("wechat-cli", |_, _| {
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "open --project".into(),
+            stderr: String::new(),
+        })
+    });
+    for file in [
+        "pages.json",
+        "manifest.json",
+        "App.vue",
+        "node_modules",
+        "unpackage/dist/dev/mp-weixin/app.json",
+        "unpackage/dist/dev/mp-weixin/project.config.json",
+        "unpackage/dist/dev/mp-alipay/app.json",
+        "unpackage/dist/dev/mp-alipay/mini.project.json",
+    ] {
+        mock.add_file(file, "{}");
+    }
+    mock.add_file(
+        "package.json",
+        r#"{"scripts":{
+            "dev:mp-weixin":"cross-env UNI_OUTPUT_DIR=./unpackage/dist/dev/mp-weixin uni-build --watch",
+            "dev:mp-alipay":"cross-env UNI_OUTPUT_DIR=./unpackage/dist/dev/mp-alipay uni-build --watch",
+            "dev:all":"node scripts/dual-cli.cjs"
+        }}"#,
+    );
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    let ctx = mock.invocation();
+    let snap = r#"{"id":"user:both","cwd":"","params":{"uniTarget":"uni-both"}}"#;
+    let patch = plugin
+        .run_command("prepare", &ctx, Some(snap))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&patch).unwrap()["args"],
+        json!(["run", "dev:all"])
+    );
+    assert_eq!(plugin.devtools.len(), 2);
+    let event = |kind: &str, body: Value| Event::Other {
+        kind: kind.into(),
+        data: body.to_string(),
+    };
+    plugin.handle_events(
+        &[event("run-started", json!({"id":"run-2","config":"user:both"}))],
+        &ctx,
+    );
+    plugin.handle_events(
+        &[event(
+            "run-output",
+            json!({"runId":"run-2","stream":"stdout","text":"DONE  Build complete. The unpackage/dist/dev/mp-weixin directory is ready. Watching for changes...\n"}),
+        )],
+        &ctx,
+    );
+    assert_eq!(mock.terminals().len(), 1);
+    assert_eq!(mock.terminals()[0].program, "wechat-cli");
+    assert_eq!(plugin.devtools.len(), 1);
+    plugin.handle_events(
+        &[event(
+            "run-output",
+            json!({"runId":"run-2","stream":"stdout","text":"DONE  Build complete. The unpackage/dist/dev/mp-alipay directory is ready. Watching for changes...\n"}),
+        )],
+        &ctx,
+    );
+    assert_eq!(mock.terminals().len(), 2);
+    assert_eq!(mock.terminals()[1].program, "alipay-cli");
+    assert!(plugin.devtools.is_empty() && mock.subscriptions().is_empty() && mock.timers().is_empty());
+    assert!(mock.terminals()[1]
+        .args
+        .contains(&"file:///project/unpackage/dist/dev/mp-alipay".to_owned()));
+}
+
+/// 支付宝未授权时仍继续编译，并在环境检查里给出授权提示。
+#[test]
+fn alipay_missing_grant_and_report() {
+    let mock = MockHost::install();
+    for file in ["App.vue", "pages.json", "manifest.json"] {
+        mock.add_file(file, "{}");
+    }
+    let mut plugin = UniApp::default();
+    let ctx = mock.invocation();
+    let snap = r#"{"id":"plugin:lixuekang.uniapp:uni-alipay","detected":true}"#;
+    // 未授权内置 Node 时在工具检查前即提示绑定。
+    assert!(plugin.run_command("prepare", &ctx, Some(snap)).is_err());
+    let report = match plugin.run_command("alipay-report", &ctx, None) {
+        Err(Error::Failed(message)) => message,
+        other => panic!("报告应直接显示在按钮旁：{other:?}"),
+    };
+    assert!(report.contains("process:alipay-cli"), "{report}");
+    assert!(report.contains("macOS"), "{report}");
+}
+
+/// 配置完整时检查只发通过通知，重复点绑定按钮不会出现误导性警告。
+#[test]
+fn configured_environment_is_not_reported_as_warning() {
+    let caps = [
+        "project.read",
+        "process:alipay-cli",
+        "process:npm",
+        "run.output",
+    ];
+    let mock = MockHost::install().with_capabilities(&caps);
+    for file in ["pages.json", "manifest.json", "App.vue", "node_modules"] {
+        mock.add_file(file, "{}");
+    }
+    mock.add_file("package.json", r#"{"scripts":{"dev:mp-alipay":"uni"}}"#);
+    mock.on_process("npm", |args, _| {
+        assert_eq!(args, ["--version"]);
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "10".into(),
+            stderr: String::new(),
+        })
+    });
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    let ctx = mock.invocation();
+    let report = match plugin.run_command("alipay-report", &ctx, None) {
+        Err(Error::Failed(message)) => message,
+        other => panic!("报告应直接显示在按钮旁：{other:?}"),
+    };
+    assert!(report.starts_with("✓ 支付宝运行环境已就绪"), "{report}");
+    assert!(report.contains("支付宝开发者工具已授权"), "{report}");
+    assert!(!report.contains("确认") && !report.contains("请授权"), "{report}");
+    mock.set_setting("runtimeTool", r#""alipay-cli""#);
+    let report = match plugin.run_command("runtime-bind", &ctx, None) {
+        Err(Error::Failed(message)) => message,
+        other => panic!("绑定结果应直接显示在按钮旁：{other:?}"),
+    };
+    assert_eq!(mock.opened_permissions(), 1);
+    assert!(report.contains("✓ 支付宝开发者工具 已可用，无需重复绑定"), "{report}");
+    assert!(!report.contains("尚未配置程序文件"), "{report}");
+    for forbidden in ["工程：", "如需更换", "权限页"] {
+        assert!(!report.contains(forbidden), "{report}");
+    }
+    assert!(mock.notifications().is_empty(), "设置页反馈不依赖会被遮挡的通知");
 }

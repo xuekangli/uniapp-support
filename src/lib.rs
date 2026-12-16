@@ -6,7 +6,7 @@ mod pages;
 mod setup;
 mod styles;
 mod symbols;
-mod wechat;
+mod devtools;
 mod workspace;
 use openidea_plugin::{
     Context, Error, Event, Invocation, NotificationLevel, PickItem, Plugin, PluginRunConfiguration,
@@ -14,14 +14,25 @@ use openidea_plugin::{
 };
 use serde_json::{Value, json};
 
-const TARGETS: [(&str, &str); 6] = [
+const TARGETS: [(&str, &str); 8] = [
     ("uni-web", "运行 H5"),
     ("uni-weixin", "运行微信小程序"),
+    ("uni-alipay", "运行支付宝小程序"),
     ("uni-android", "运行 Android"),
     ("uni-build-web", "构建 Web 静态文件"),
     ("uni-build-weixin", "构建微信小程序代码"),
+    ("uni-build-alipay", "构建支付宝小程序代码"),
     ("uni-build-android", "构建 Android 本地资源"),
 ];
+
+/// 同时启动微信和支付宝监听，仅支持带项目脚本的 CLI 工程。
+const BOTH_TARGET: (&str, &str) = ("uni-both", "同时运行微信 + 支付宝");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Weixin,
+    Alipay,
+}
 
 #[derive(Default)]
 pub struct UniApp {
@@ -30,7 +41,7 @@ pub struct UniApp {
     // 宿主重载会丢弃动态脚本入口。只为本次实例成功枚举过的项目使用对应包管理器。
     script_managers: std::collections::HashMap<String, String>,
     // 等待编译结果的运行与工作区绑定，避免并行运行打开另一个项目的产物。
-    wechat: Vec<wechat::Pending>,
+    devtools: Vec<devtools::Pending>,
 }
 
 /// 保留脚本和包管理器，以便生成配置与实际点击运行时使用同一种识别规则。
@@ -125,6 +136,9 @@ impl Layout {
                         | "build:h5"
                         | "dev:mp-weixin"
                         | "build:mp-weixin"
+                        | "dev:mp-alipay"
+                        | "build:mp-alipay"
+                        | "dev:all"
                         | "build:app-plus"
                         | "build:app"
                 )
@@ -159,6 +173,22 @@ impl Layout {
         })
     }
 
+    /// 项目脚本名称均由固定表列出，不直接执行用户输入。
+    fn cli_script(&self, id: &str) -> Option<&'static str> {
+        match id {
+            "uni-web" => Some("dev:h5"),
+            "uni-weixin" => Some("dev:mp-weixin"),
+            "uni-alipay" => Some("dev:mp-alipay"),
+            "uni-both" => Some("dev:all"),
+            "uni-build-web" => Some("build:h5"),
+            "uni-build-weixin" => Some("build:mp-weixin"),
+            "uni-build-alipay" => Some("build:mp-alipay"),
+            "uni-build-android" if self.scripts["build:app"].is_string() => Some("build:app"),
+            "uni-build-android" => Some("build:app-plus"),
+            _ => None,
+        }
+    }
+
     /// 生成实际运行的参数数组。所有平台名、选项和脚本名均来自固定表。
     fn command(&self, id: &str, project: &Project) -> Result<(String, Vec<String>), Error> {
         // HBuilderX 工程全部由内置 Node 运行。Android 调试也使用同一安装中的基座同步模块。
@@ -168,15 +198,9 @@ impl Layout {
             }
             return Ok((HX_NODE.into(), compiler_args(project, self, id)?));
         }
-        let script = match id {
-            "uni-web" => "dev:h5",
-            "uni-weixin" => "dev:mp-weixin",
-            "uni-build-web" => "build:h5",
-            "uni-build-weixin" => "build:mp-weixin",
-            "uni-build-android" if self.scripts["build:app"].is_string() => "build:app",
-            "uni-build-android" => "build:app-plus",
-            _ => return Err("未知 uni-app 运行目标。".into()),
-        };
+        let script = self
+            .cli_script(id)
+            .ok_or("未知 uni-app 运行目标。")?;
         if !matches!(self.manager.as_str(), "npm" | "pnpm" | "yarn") {
             return Err(format!(
                 "不支持 packageManager={}，请选择 npm、pnpm 或 Yarn。",
@@ -193,6 +217,41 @@ impl Layout {
             return Err(format!("package.json 缺少 scripts 中的 {missing}。").into());
         }
         Ok((self.manager.clone(), vec!["run".into(), script.into()]))
+    }
+
+    /// 从项目脚本里的 UNI_OUTPUT_DIR 读取自定义产物目录；未设置时使用 CLI 默认值。
+    fn output_for(&self, id: &str) -> String {
+        let platform = match id {
+            "uni-web" | "uni-build-web" => "h5",
+            "uni-weixin" | "uni-build-weixin" => "mp-weixin",
+            "uni-alipay" | "uni-build-alipay" => "mp-alipay",
+            _ => "app-plus",
+        };
+        if !self.cli || id == "uni-android" {
+            let mode = if id.starts_with("uni-build-") { "build" } else { "dev" };
+            return format!("unpackage/dist/{mode}/{platform}");
+        }
+        if let Some(script) = self.cli_script(id)
+            && let Some(text) = self.scripts[script].as_str()
+            && let Some(value) = text.split_whitespace().find_map(|token| {
+                token
+                    .strip_prefix("UNI_OUTPUT_DIR=")
+                    .map(|v| v.trim_matches(['"', '\'']))
+            })
+            && !value.is_empty()
+        {
+            let value = value.replace('\\', "/");
+            let value = value.strip_prefix("./").unwrap_or(&value).trim_end_matches('/');
+            if !value.is_empty() {
+                return value.to_owned();
+            }
+        }
+        let mode = if id.starts_with("uni-build-") { "build" } else { "dev" };
+        let platform = match id {
+            "uni-build-android" if self.scripts["build:app"].is_string() => "app",
+            _ => platform,
+        };
+        format!("dist/{mode}/{platform}")
     }
 }
 
@@ -212,25 +271,23 @@ impl RunConfigurations for UniApp {
         }
         self.script_managers
             .insert(layout.root.clone(), layout.manager.clone());
-        TARGETS
-            .iter()
+        let mut targets: Vec<(&str, &str)> = TARGETS.to_vec();
+        if let Some(pos) = targets.iter().position(|(id, _)| *id == "uni-alipay") {
+            targets.insert(pos + 1, BOTH_TARGET);
+        }
+        targets
+            .into_iter()
             .filter(|(id, _)| *id != "uni-android")
-            .map(|&(id, title)| {
-                // 项目脚本单独命名，防止宿主把 npm 参数交给同名的内置 Node 入口。
-                let (program, args) = layout.command(id, &project).unwrap_or_else(|_| {
-                    let manager = match layout.manager.as_str() {
-                        "pnpm" | "yarn" => layout.manager.as_str(),
-                        _ => "npm",
-                    };
-                    (manager.into(), vec![])
-                });
-                PluginRunConfiguration {
+            .filter_map(|(id, title)| {
+                // 只为项目实际提供的脚本生成配置，避免团队看到无法运行的入口。
+                let (program, args) = layout.command(id, &project).ok()?;
+                Some(PluginRunConfiguration {
                     id: format!("{id}-script"),
                     name: format!("Uniapp Support · {title}（项目脚本）"),
                     program,
                     args,
                     ..Default::default()
-                }
+                })
             })
             .collect()
     }
@@ -308,19 +365,19 @@ impl Plugin for UniApp {
         Ok(())
     }
 
-    /// 根据本次运行的编译结果打开微信开发者工具，停止或重启时清理待处理记录。
+    /// 根据本次运行的编译结果打开对应开发者工具，停止或重启时清理待处理记录。
     fn handle_events(&mut self, events: &[Event], ctx: &Invocation) {
         let project = ctx.project().or_else(host::invoking_project);
         let root = project.as_ref().and_then(|p| p.root().ok());
         for event in events {
             if let Event::Timer(timer) = event {
-                self.wechat.retain(|p| &p.timer != timer);
+                self.devtools.retain(|p| &p.timer != timer);
             } else if let (Some(project), Some(root)) = (&project, &root) {
-                wechat::handle(&mut self.wechat, event, project, root);
+                devtools::handle(&mut self.devtools, event, project, root);
             }
         }
-        if self.wechat.is_empty() {
-            wechat::unsubscribe();
+        if self.devtools.is_empty() {
+            devtools::unsubscribe();
         }
     }
 
@@ -335,7 +392,7 @@ impl Plugin for UniApp {
             host::open_settings(Some("runtime"))?;
             return Ok(None);
         }
-        if matches!(id, "runtime-report" | "runtime-bind" | "wechat-report") {
+        if matches!(id, "runtime-report" | "runtime-bind" | "wechat-report" | "alipay-report") {
             return self.runtime_page_action(id, ctx);
         }
         if matches!(id, "tools" | "check-tools") {
@@ -361,7 +418,9 @@ impl Plugin for UniApp {
         // 保存的配置始终以自己的工作目录为准，切换编辑器不会改变它启动的工程。
         let layout = match id {
             "prepare" => Layout::resolve(&project, ctx, Some(snap["cwd"].as_str().unwrap_or("")))?,
-            "wechat" | "create-wechat" => Layout::resolve(&project, ctx, None)?,
+            "wechat" | "create-wechat" | "alipay" | "create-alipay" => {
+                Layout::resolve(&project, ctx, None)?
+            }
             "run-h5" => Layout::detect(&project, "")?,
             _ => return Err(Error::NotFound(id.into())),
         };
@@ -377,45 +436,65 @@ impl Plugin for UniApp {
             )?;
             return Ok(None);
         }
-        if id == "create-wechat" {
+        if id == "create-wechat" || id == "create-alipay" {
             // 只响应用户主动新建。由宿主分配新 ID，保留已经调整过的配置及环境变量。
             let name = root.rsplit('/').next().unwrap_or(root);
+            let (label, target) = if id == "create-wechat" {
+                ("运行微信小程序", "uni-weixin")
+            } else {
+                ("运行支付宝小程序", "uni-alipay")
+            };
             let saved = host::upsert_run_configuration(&openidea_plugin::RunConfigDraft {
                 type_id: "target".into(),
-                name: format!("{name} · 运行微信小程序"),
+                name: format!("{name} · {label}"),
                 cwd: Some(root.clone()),
-                params: vec![("uniTarget".into(), "uni-weixin".into())],
+                params: vec![("uniTarget".into(), target.into())],
                 ..Default::default()
             })?;
             host::open_edit_configurations(Some(&saved))?;
             return Ok(None);
         }
-        let builtin_wx = "unpackage/dist/dev/mp-weixin";
-        let script_wx = "dist/dev/mp-weixin";
-        if id == "wechat" {
-            // 根布局也能通过项目脚本编译。如果两个目录都存在，先让用户确认要打开的产物。
+        if id == "wechat" || id == "alipay" {
+            // 根布局也能通过项目脚本编译，优先使用脚本中实际配置的产物目录。
+            let tool = if id == "wechat" { Tool::Weixin } else { Tool::Alipay };
+            let target = if id == "wechat" { "uni-weixin" } else { "uni-alipay" };
+            let default = if id == "wechat" { "unpackage/dist/dev/mp-weixin" } else { "unpackage/dist/dev/mp-alipay" };
+            let cli_default = if id == "wechat" { "dist/dev/mp-weixin" } else { "dist/dev/mp-alipay" };
+            let mut candidates = vec![layout.output_for(target)];
+            if layout.cli {
+                candidates.extend([cli_default.to_owned(), default.to_owned()]);
+            }
+            candidates.dedup();
             let mut outputs = Vec::new();
-            for path in [builtin_wx, script_wx] {
-                if (path == builtin_wx || layout.cli)
+            for path in candidates {
+                if !path.is_empty()
+                    && !outputs.iter().any(|item: &PickItem| item.key == path)
                     && project.exists(&format!("{dir}{path}/app.json"))?
                 {
-                    outputs.push(PickItem::new(path, path));
+                    outputs.push(PickItem::new(&path, &path));
                 }
             }
-            let wx_dir = match outputs.as_slice() {
+            let found = match outputs.as_slice() {
                 [] => {
                     return Err(format!(
-                        "请先运行微信小程序，等待生成 {dir}{}/app.json。",
-                        if layout.cli { script_wx } else { builtin_wx }
+                        "请先运行{}，等待生成 {dir}{}/app.json。",
+                        if id == "wechat" { "微信小程序" } else { "支付宝小程序" },
+                        if layout.cli { layout.output_for(target) } else { default.to_owned() }
                     )
                     .into());
                 }
                 [only] => only.key.clone(),
-                _ => host::pick("选择微信开发产物", &outputs)?.ok_or(Error::Cancelled)?,
+                _ => host::pick(
+                    if id == "wechat" { "选择微信开发产物" } else { "选择支付宝开发产物" },
+                    &outputs,
+                )?
+                .ok_or(Error::Cancelled)?,
             };
-            self.require_tool("wechat-cli", "打开微信开发者工具")?;
-            let wx_path = format!("{root}/{wx_dir}");
-            wechat::open(&wx_path)?;
+            self.require_tool(
+                if id == "wechat" { "wechat-cli" } else { "alipay-cli" },
+                if id == "wechat" { "打开微信开发者工具" } else { "打开支付宝开发者工具" },
+            )?;
+            devtools::open(tool, &format!("{root}/{found}"))?;
             return Ok(None);
         }
         let detected = detector_id(&snap);
@@ -461,6 +540,7 @@ impl Plugin for UniApp {
         };
         let title = TARGETS
             .iter()
+            .chain([&BOTH_TARGET])
             .find(|(id, _)| *id == target)
             .map(|(_, title)| *title)
             .unwrap_or(target);
@@ -492,25 +572,40 @@ impl Plugin for UniApp {
         {
             return Err(format!("缺少项目依赖，请先在 {root} 执行 {program} install。").into());
         }
-        if target == "uni-weixin" {
-            let output = if program == HX_NODE {
-                builtin_wx
-            } else {
-                script_wx
-            };
-            self.wait_for_wechat(&project, &snap, &format!("{dir}{output}"))?;
+        match target {
+            "uni-weixin" => {
+                let output = layout.output_for("uni-weixin");
+                self.wait_for_tools(
+                    &project,
+                    &snap,
+                    &[(Tool::Weixin, format!("{dir}{output}"), None)],
+                )?;
+            }
+            "uni-alipay" => {
+                let output = layout.output_for("uni-alipay");
+                self.wait_for_tools(
+                    &project,
+                    &snap,
+                    &[(Tool::Alipay, format!("{dir}{output}"), None)],
+                )?;
+            }
+            "uni-both" => {
+                let wx = layout.output_for("uni-weixin");
+                let alipay = layout.output_for("uni-alipay");
+                self.wait_for_tools(
+                    &project,
+                    &snap,
+                    &[
+                        (Tool::Weixin, format!("{dir}{wx}"), Some("mp-weixin")),
+                        (Tool::Alipay, format!("{dir}{alipay}"), Some("mp-alipay")),
+                    ],
+                )?;
+            }
+            _ => {}
         }
         // 发布前显示默认产物位置；自定义脚本的实际路径由编译器打印。
         if target.starts_with("uni-build-") {
-            let output = match (program != HX_NODE, target) {
-                (true, "uni-build-web") => "dist/build/h5",
-                (true, "uni-build-weixin") => "dist/build/mp-weixin",
-                (true, _) if layout.scripts["build:app"].is_string() => "dist/build/app",
-                (true, _) => "dist/build/app-plus",
-                (false, "uni-build-web") => "unpackage/dist/build/h5",
-                (false, "uni-build-weixin") => "unpackage/dist/build/mp-weixin",
-                (false, _) => "unpackage/dist/build/app-plus",
-            };
+            let output = layout.output_for(target);
             host::notify(
                 NotificationLevel::Info,
                 "本地构建",

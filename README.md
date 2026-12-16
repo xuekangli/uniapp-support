@@ -2,7 +2,7 @@
 
 <img src="./icon.svg" alt="Uniapp Support 图标" width="64" height="64">
 
-Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序和 Android。
+Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序、支付宝小程序（也可同时启动双端）和 Android。
 
 **0.2.1 新功能**　HBuilderX 可以保持关闭。H5、微信小程序和 Android 均支持独立编译与监听，三个本地构建目标也无需打开 HBuilderX。微信小程序首次编译成功后可自动打开微信开发者工具。重新授权后可沿用 HBuilderX 工程的运行配置，新增微信环境检查和一键新建配置。[查看更新说明](./CHANGELOG.md)
 
@@ -15,6 +15,7 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | 运行或构建 HBuilderX 工程 | 安装包含对应 Vue 2 或 Vue 3 编译器的 HBuilderX，在 OpenIDEA 绑定其内置 Node。无需启动 HBuilderX 或绑定 `cli.exe`。 |
 | 用项目脚本运行或构建 CLI 工程 | 安装工程指定的 Node.js 及依赖，按 `packageManager` 或锁文件授权 npm、pnpm 或 Yarn。 |
 | 自动打开微信开发者工具 | 安装微信开发者工具并启用服务端口，在 OpenIDEA 授权 `run.output` 和 `process:wechat-cli`，后者指向微信开发者工具的 `cli.bat`。 |
+| 自动打开支付宝开发者工具 | 安装支付宝小程序开发者工具，在 OpenIDEA 授权 `run.output` 和 `process:alipay-cli`，后者指向支付宝开发者工具的启动文件（macOS 为应用内 `Contents/MacOS/小程序开发者工具`）。首次使用需扫码登录。 |
 | Android 监听编译及真机运行 | 两种工程均使用 HBuilderX 内置 Node。真机同步还需配套的 App 真机运行扩展、已授权 USB 调试的 Android 手机或模拟器。 |
 
 ## 安装插件并第一次运行 H5
@@ -32,10 +33,18 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 1. 打开 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页。HBuilderX 工程选中 `process:hbuilderx-node` 并绑定安装目录下的 `plugins/node/node.exe`。以前为 H5 授权过的用户可复用该绑定。
 2. 若希望自动打开开发者工具，勾选 `run.output`，并把 `process:wechat-cli` 绑定到微信开发者工具目录中的 `cli.bat`（macOS 选 `cli`）。在微信开发者工具的安全设置中开启服务端口。未授权时仍可监听编译。
-3. 在 **工具 → Uniapp Support：配置运行环境** 点 **检查微信运行环境**。报告会列出当前工程、独立编译器或项目脚本和依赖、微信 CLI、运行日志授权。服务端口需要在微信开发者工具中确认。只勾选权限但未绑定文件时，点 **选择程序文件…**，在对应的权限行选择程序，再检查一次。
+3. 在 **工具 → Uniapp Support：配置运行环境** 点 **检查微信运行环境**。检查结果通过通知显示，列出当前工程、编译器或项目脚本和依赖、微信 CLI、运行日志授权。配置完整时不会显示警告。需要更换程序文件时，先在“要检查或配置的工具”选择对应工具，再点 **绑定所选工具…**。
 4. 在顶部选择 **运行微信小程序**，CLI 工程选择 **运行微信小程序（项目脚本）**。要保存独立的运行配置，可在目标工程打开一个源文件，点 **工具 → Uniapp Support：新建微信小程序运行配置…**，核对自动填入的目标和工作目录。每次新建都会保留已有配置。
 5. 插件只在本次运行首次编译成功且输出目录含 `app.json` 和 `project.config.json` 时请求打开一次。保持 Run 窗口中的进程运行，保存源码会重新编译。点停止结束监听。
 6. 自动打开等待最多 5 分钟。若使用自定义脚本、输出路径或日志格式，可通过 **工具 → Uniapp Support：在微信开发者工具打开开发产物** 打开默认目录，或按 Run 日志手动导入。
+
+## 配置和运行支付宝小程序、双端预览
+
+1. 在 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页勾选 `run.output`，并把 `process:alipay-cli` 绑定到支付宝小程序开发者工具的启动文件。macOS 选择 `/Applications/小程序开发者工具.app/Contents/MacOS/小程序开发者工具`。在 **工具 → Uniapp Support：配置运行环境** 点 **检查支付宝运行环境** 可以一次查看项目脚本、依赖和授权缺项；检查通过会以通知提示，不会在设置页出现红色错误。
+2. 在顶部选择 **运行支付宝小程序（项目脚本）** 或 **运行支付宝小程序**。CLI 工程执行项目自己的 `dev:mp-alipay`，HBuilderX 工程使用独立编译器。首次编译成功后，插件会以 lite 窗口打开脚本配置的产物目录（优先读取脚本中的 `UNI_OUTPUT_DIR`，默认 `dist/dev/mp-alipay`）。
+3. 需要同时启动两端时，CLI 工程选择 **同时运行微信 + 支付宝（项目脚本）**，执行项目的 `dev:all`。插件会根据输出中的 `mp-weixin`、`mp-alipay` 完成行分别打开对应开发者工具，各打开一次。
+4. 微信输出目录相同地优先采用脚本里的 `UNI_OUTPUT_DIR`，兼容未迁移到 `src/` 的根布局 CLI 工程。工具菜单还提供 **在支付宝开发者工具打开开发产物** 和 **新建支付宝小程序运行配置…**。
+5. 支付宝工具需要登录；使用时若项目声明了插件，请在工具内选择关联应用。未授权自动打开时仍可正常编译和监听，按 Run 日志手动导入产物即可。
 
 ## 多项目工作区
 
@@ -55,9 +64,12 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | --- | --- | --- |
 | 运行 H5 | 用 HBuilderX 内置 Node 启动 Vue 2 / Vue 3 开发服务，可关闭 HBuilderX | 项目的 `dev:h5` |
 | 运行微信小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-weixin`，同样支持自动打开 |
+| 运行支付宝小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-alipay`，同样支持自动打开 |
+| 同时运行微信 + 支付宝 | — | 项目的 `dev:all`，按平台完成行自动打开两个开发者工具 |
 | 运行 Android | 内置 Node 监听编译，连接设备后同步到标准基座 | 同样使用内置 Node，从工程源码目录编译 |
 | 构建 Web 静态文件 | `unpackage/dist/build/h5/` | `build:h5` |
 | 构建微信小程序代码 | `unpackage/dist/build/mp-weixin/` | `build:mp-weixin` |
+| 构建支付宝小程序代码 | `unpackage/dist/build/mp-alipay/` | `build:mp-alipay` |
 | 构建 Android 本地资源 | `unpackage/dist/build/app-plus/` | Vue 3 常用 `build:app`，Vue 2 常用 `build:app-plus` |
 
 **运行**持续监听，**构建**生成生产资源后退出。微信开发目录为 `unpackage/dist/dev/mp-weixin/`，CLI 工程默认为 `dist/dev/mp-weixin/`。CLI 生产构建默认写入 `dist/build/`。构建不会自动上传微信代码或部署 Web。
@@ -97,6 +109,7 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | `run.output` | 可选。宿主提供受信任工程的运行和调试输出。插件仅在等待微信首次编译时订阅，按工作区及运行编号识别完成提示，成功、退出或超时后取消订阅，不写入磁盘或上传。 |
 | `process:npm`、`process:pnpm`、`process:yarn` | 按工程的 `packageManager` 或锁文件调用已有脚本；只需授权实际使用的工具。Windows 可选择对应的 `.cmd`。先在工程根目录安装项目依赖。 |
 | `process:wechat-cli` | 首次编译后自动打开或使用工具菜单打开微信工程，Windows 绑定微信开发者工具目录的 `cli.bat`。 |
+| `process:alipay-cli` | 首次编译后自动打开或使用工具菜单打开支付宝工程，绑定支付宝小程序开发者工具的启动文件。 |
 
 插件按参数数组调用工具，外部程序会运行项目自身的构建代码。工具升级后 OpenIDEA 可能要求重新核准可执行文件。网络访问与编译器的账号要求由外部工具管理。
 
@@ -109,8 +122,8 @@ rustup target add wasm32-wasip2
 cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.58 ide-host --bin openidea-plugin
 cargo test --locked
 openidea-plugin build
-openidea-plugin pack . --out dist/lixuekang.uniapp-0.2.1.oiplugin
-openidea-plugin check dist/lixuekang.uniapp-0.2.1.oiplugin
+openidea-plugin pack . --out dist/lixuekang.uniapp-0.3.0.oiplugin
+openidea-plugin check dist/lixuekang.uniapp-0.3.0.oiplugin
 ```
 
 需要更新悬停资料时，可在插件仓库执行 `npm install --prefix .local/api-metadata --ignore-scripts --legacy-peer-deps typescript@5.9.3 @dcloudio/types@3.4.32`，再执行 `node scripts/generate-api-docs.cjs`。生成的索引随源码提交，正常构建和使用插件都无需执行此步骤。
