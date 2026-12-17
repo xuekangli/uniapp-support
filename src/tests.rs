@@ -1398,6 +1398,7 @@ fn child_cli_dependencies_and_wechat_output() {
     mock.add_file("dist/dev/mp-weixin/app.json", "{}");
     assert!(plugin.run_command("wechat", &ctx, None).is_err());
     mock.add_file("apps/商城 A/dist/dev/mp-weixin/app.json", "{}");
+    mock.add_file("apps/商城 A/dist/dev/mp-weixin/project.config.json", "{}");
     plugin.run_command("wechat", &ctx, None).unwrap();
     assert_eq!(
         mock.terminals()[0].args[2],
@@ -2700,4 +2701,171 @@ fn dual_permissions_and_markers_are_independent() {
             .any(|n| n.title.contains("自动打开超时")
                 && n.body.contains("/project/unpackage/dist/dev/mp-alipay"))
     );
+}
+
+/// 指定输出目录缺失时，不得直接打开默认目录中的旧项目或不完整项目。
+#[test]
+fn manual_open_requires_current_complete_output_for_each_platform() {
+    let caps = ["project.read", "process:wechat-cli", "process:alipay-cli"];
+    for (menu, platform, manifest) in [
+        ("wechat", "mp-weixin", "project.config.json"),
+        ("alipay", "mp-alipay", "mini.project.json"),
+    ] {
+        let mock = MockHost::install().with_capabilities(&caps);
+        for file in ["App.vue", "pages.json", "manifest.json"] {
+            mock.add_file(file, "{}");
+        }
+        let custom = format!("custom/{platform}");
+        mock.add_file("package.json", &json!({"scripts":{
+            format!("dev:{platform}"):format!("cross-env UNI_OUTPUT_DIR={custom} uni -p {platform}")
+        }}).to_string());
+        let mut plugin = UniApp {
+            grants: caps.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        let ctx = mock.invocation();
+        // 未生成、缺少平台清单、旧目录完整三种情况都不能静默启动旧项目。
+        mock.add_file(&format!("dist/dev/{platform}/app.json"), "{}");
+        for path in [
+            format!("dist/dev/{platform}/{manifest}"),
+            format!("{custom}/app.json"),
+        ] {
+            let error = plugin
+                .run_command(menu, &ctx, None)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(&custom) && error.contains(manifest),
+                "{error}"
+            );
+            mock.add_file(&path, "{}");
+        }
+        assert!(plugin.run_command(menu, &ctx, None).is_err());
+        assert!(mock.terminals().is_empty());
+        mock.add_file(&format!("{custom}/{manifest}"), "{}");
+        plugin.run_command(menu, &ctx, None).unwrap();
+        let terminals = mock.terminals();
+        assert_eq!(terminals.len(), 1);
+        assert!(terminals[0].args.iter().any(|arg| arg.ends_with(&custom)));
+    }
+}
+
+/// 显式脚本目录未生成时，只有用户确认才打开内置目录。
+#[test]
+fn manual_open_confirms_alternative_builtin_output() {
+    let caps = ["project.read", "process:wechat-cli"];
+    let mock = MockHost::install().with_capabilities(&caps);
+    for file in [
+        "App.vue",
+        "pages.json",
+        "manifest.json",
+        "unpackage/dist/dev/mp-weixin/app.json",
+        "unpackage/dist/dev/mp-weixin/project.config.json",
+    ] {
+        mock.add_file(file, "{}");
+    }
+    mock.add_file(
+        "package.json",
+        r#"{"scripts":{"dev:mp-weixin":"cross-env UNI_OUTPUT_DIR=custom/wx uni"}}"#,
+    );
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    let ctx = mock.invocation();
+    // 取消选择不应打开任何终端，确认后才使用所选完整目录。
+    assert!(matches!(
+        plugin.run_command("wechat", &ctx, None),
+        Err(Error::Cancelled)
+    ));
+    assert!(mock.terminals().is_empty());
+    mock.answer_next_prompt(Some(&["unpackage/dist/dev/mp-weixin"]));
+    plugin.run_command("wechat", &ctx, None).unwrap();
+    assert_eq!(
+        mock.terminals()[0].args[2],
+        "/project/unpackage/dist/dev/mp-weixin"
+    );
+}
+
+/// 只有用途不明的 dev:all 时，不能静默打开历史 CLI 目录。
+#[test]
+fn manual_open_confirms_unrelated_dual_script_output() {
+    let caps = ["project.read", "process:wechat-cli"];
+    let mock = MockHost::install().with_capabilities(&caps);
+    for file in [
+        "App.vue",
+        "pages.json",
+        "manifest.json",
+        "dist/dev/mp-weixin/app.json",
+        "dist/dev/mp-weixin/project.config.json",
+    ] {
+        mock.add_file(file, "{}");
+    }
+    mock.add_file("package.json", r#"{"scripts":{"dev:all":"echo sample"}}"#);
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        plugin.run_command("wechat", &mock.invocation(), None),
+        Err(Error::Cancelled)
+    ));
+    assert!(mock.terminals().is_empty());
+}
+
+/// 根布局只配置另一平台的脚本时，内置编译无需安装项目依赖，脚本目标仍需检查。
+#[test]
+fn report_checks_dependencies_only_for_the_selected_script() {
+    let caps = [
+        "project.read",
+        "run.output",
+        "process:hbuilderx-node",
+        "process:npm",
+        "process:wechat-cli",
+        "process:alipay-cli",
+    ];
+    let mock = MockHost::install().with_capabilities(&caps);
+    for file in ["App.vue", "pages.json", "manifest.json"] {
+        mock.add_file(file, "{}");
+    }
+    for (tool, output) in [
+        (HX_NODE, "uni-app 编译器：test"),
+        ("wechat-cli", "open --project"),
+        ("npm", "10.0.0"),
+    ] {
+        mock.on_process(tool, move |_, _| {
+            Ok(openidea_plugin::ProcessOutput {
+                status: Some(0),
+                stdout: output.into(),
+                stderr: String::new(),
+            })
+        });
+    }
+    let mut plugin = UniApp {
+        grants: caps.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    let ctx = mock.invocation();
+    for (platform, builtin, script) in [
+        ("mp-alipay", "wechat-report", "alipay-report"),
+        ("mp-weixin", "alipay-report", "wechat-report"),
+    ] {
+        mock.add_file(
+            "package.json",
+            &json!({"scripts":{format!("dev:{platform}"):"uni"}}).to_string(),
+        );
+        plugin.run_command(builtin, &ctx, None).unwrap();
+        assert!(
+            mock.notifications()
+                .last()
+                .unwrap()
+                .body
+                .contains("独立编译器可用")
+        );
+        let error = plugin
+            .run_command(script, &ctx, None)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("npm install"), "{error}");
+    }
 }

@@ -63,8 +63,10 @@ impl UniApp {
             let layout = Layout::resolve(project, ctx, None)?;
             let target = if wechat { "uni-weixin" } else { "uni-alipay" };
             // 编译和自动打开分别检查。即使缺少编译器，也一次列出对应工具的配置问题。
-            let compile = layout
-                .command(target, project)
+            let command = layout.command(target, project);
+            // 其他平台可能声明了脚本。仅当前目标实际使用包管理器时才要求安装依赖。
+            let needs_dependencies = matches!(&command, Ok((program, _)) if program != HX_NODE);
+            let compile = command
                 .and_then(|(program, args)| {
                     if program == HX_NODE
                         && self.grants.iter().any(|g| g == "process:hbuilderx-node")
@@ -87,7 +89,7 @@ impl UniApp {
             } else {
                 issues.push(compile);
             }
-            if layout.cli
+            if needs_dependencies
                 && !project.exists(&format!("{}node_modules", layout.dir))?
                 && !project.exists(&format!("{}.pnp.cjs", layout.dir))?
             {

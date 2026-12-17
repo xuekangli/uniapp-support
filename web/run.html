@@ -6,7 +6,7 @@
 <option value="uni-build-web">构建 Web 静态文件</option><option value="uni-build-weixin">构建微信小程序代码</option><option value="uni-build-alipay">构建支付宝小程序代码</option><option value="uni-build-android">构建 Android 本地资源</option></select></label>
 <p>多项目工作区可用「工作目录」指定子工程，例如 <code>$PROJECT_DIR$/my-app</code>。CLI 工程选包含 package.json 的目录。</p>
 <p id="wechat" hidden>微信自动打开需要授权 <code>run.output</code>，并将 <code>process:wechat-cli</code> 绑定到微信开发者工具的 <code>cli.bat</code>（macOS 选 <code>cli</code>）。在「工具 → Uniapp Support：配置运行环境」点「检查微信运行环境」。</p>
-<p id="alipay" hidden>支付宝自动打开需要授权 <code>run.output</code>，并将 <code>process:alipay-cli</code> 绑定到支付宝开发者工具启动文件（macOS 为应用内 <code>Contents/MacOS/小程序开发者工具</code>）。首次使用请扫码登录。</p>
+<p id="alipay" hidden>支付宝自动打开需要授权 <code>run.output</code>，并将 <code>process:alipay-cli</code> 绑定到支付宝开发者工具启动文件（macOS 为应用内 <code>Contents/MacOS/小程序开发者工具</code>）。开发者工具提示登录时再扫码。</p>
 <script>
 const wechat = document.getElementById("wechat");
 const alipay = document.getElementById("alipay");

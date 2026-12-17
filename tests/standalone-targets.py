@@ -1,4 +1,4 @@
-"""用真正的内置 Node 测试两个编译器的微信、Android 监听及三个生产构建。"""
+"""用真正的内置 Node 测试两个编译器的微信、支付宝、Android 监听及四个生产构建。"""
 import json
 import subprocess
 import sys
@@ -21,6 +21,7 @@ def smoke(version, target):
     manifest = dict(name='UniSmoke', appid='__UNI__A1100AA', versionName='1.0.0',
                     versionCode='100', vueVersion=version)
     manifest['mp-weixin'] = {'appid': 'touristappid'}
+    manifest['mp-alipay'] = {}
     manifest['app-plus'] = {'usingComponents': True}
     (root / 'manifest.json').write_text(json.dumps(manifest), 'utf-8')
     (root / 'App.vue').write_text('<script>export default {}</script>', 'utf-8')
@@ -31,9 +32,10 @@ def smoke(version, target):
     (root / 'index.html').write_text('<div id="app"></div><script type="module" src="/main.js"></script>', 'utf-8')
     page.write_text('<template><view>first-marker</view></template>', 'utf-8')
     build = target.startswith('uni-build-')
-    platform = {'web': 'h5', 'weixin': 'mp-weixin', 'android': 'app-plus'}[target.split('-')[-1]]
+    platform = {'web': 'h5', 'weixin': 'mp-weixin', 'alipay': 'mp-alipay', 'android': 'app-plus'}[target.split('-')[-1]]
     out = root / 'unpackage/dist' / ('build' if build else 'dev') / platform
     required = {'h5': ['index.html'], 'mp-weixin': ['app.json', 'app.js', 'project.config.json', 'pages/home/index.wxml'],
+                'mp-alipay': ['app.json', 'app.js', 'mini.project.json', 'pages/home/index.axml'],
                 'app-plus': ['manifest.json', 'app-service.js']}[platform]
     log = root / 'run.log'
     with log.open('wb') as stream:
@@ -49,7 +51,7 @@ def smoke(version, target):
                 deadline = time.monotonic() + 65
                 while True:
                     if all((out / f).is_file() for f in required) and any(
-                            marker in f.read_bytes() for f in out.rglob('*') if f.suffix in ['.js', '.wxml']):
+                            marker in f.read_bytes() for f in out.rglob('*') if f.suffix in ['.js', '.wxml', '.axml']):
                         break
                     if proc.poll() is not None or time.monotonic() > deadline:
                         raise AssertionError('missing output or marker')
@@ -69,7 +71,8 @@ def smoke(version, target):
 if __name__ == '__main__':
     failed = []
     for v in ('2', '3'):
-        for t in sys.argv[2:] or ['uni-weixin', 'uni-android', 'uni-build-web', 'uni-build-weixin', 'uni-build-android']:
+        for t in sys.argv[2:] or ['uni-weixin', 'uni-alipay', 'uni-android', 'uni-build-web',
+                                  'uni-build-weixin', 'uni-build-alipay', 'uni-build-android']:
             try:
                 smoke(v, t)
             except Exception as error:

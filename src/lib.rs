@@ -595,76 +595,51 @@ impl Plugin for UniApp {
             let wechat = id == "wechat";
             let tool = if wechat { Tool::Weixin } else { Tool::Alipay };
             let target = if wechat { "uni-weixin" } else { "uni-alipay" };
-            let builtin_default = if wechat {
-                "unpackage/dist/dev/mp-weixin"
+            let builtin = Layout::builtin_output(target)?;
+            // 仅在有相应脚本或 CLI 布局时查脚本目录。显式输出目录取代 CLI 默认目录，
+            // 不应因目标尚未构建而回退到旧的 dist/dev 产物。
+            let has_script = layout.in_src || layout.script_exists(target);
+            // dev:all 也可能是其他任务。仅有该脚本时不能据此静默选择历史 CLI 目录。
+            let dual_only = !has_script && layout.script_exists("uni-both");
+            let expected = if has_script || dual_only {
+                layout.script_output(target)
             } else {
-                "unpackage/dist/dev/mp-alipay"
+                Ok(builtin.clone())
             };
-            let script_default = if wechat {
-                "dist/dev/mp-weixin"
-            } else {
-                "dist/dev/mp-alipay"
-            };
-            let mut candidates = vec![builtin_default.to_owned()];
-            let mut parse_issue = None;
-            if layout.cli || layout.script_exists(target) {
-                match layout.script_output(target) {
-                    Ok(path) => candidates.push(path),
-                    Err(err) => parse_issue = Some(err),
-                }
-                candidates.push(script_default.to_owned());
-            }
             let mut outputs = Vec::new();
-            for path in candidates {
-                if !path.is_empty()
-                    && !outputs.iter().any(|item: &PickItem| item.key == path)
-                    && project.exists(&format!("{dir}{path}/app.json"))?
+            // 仍允许用户主动选择内置编译的产物。若预期目录不完整，即使只剩一个候选也必须确认。
+            for path in expected.iter().chain(std::iter::once(&builtin)) {
+                if !outputs.iter().any(|item: &PickItem| item.key == *path)
+                    && tool.has_output(&project, &format!("{dir}{path}"))?
                 {
-                    outputs.push(PickItem::new(&path, &path));
+                    outputs.push(PickItem::new(path, &format!("{root}/{path}")));
                 }
             }
-            let found = if parse_issue.is_some() && !outputs.is_empty() {
-                // 无法可靠解析脚本目录时让用户确认已有候选，不静默打开可能过期的默认目录。
-                host::pick(
-                    if wechat {
-                        "无法解析脚本产物目录，请确认微信开发产物"
-                    } else {
-                        "无法解析脚本产物目录，请确认支付宝开发产物"
-                    },
-                    &outputs,
-                )?
-                .ok_or(Error::Cancelled)?
-            } else {
-                match outputs.as_slice() {
-                    [] => {
-                        if let Some(err) = parse_issue {
-                            return Err(
-                                format!("{err}。请在运行日志确认产物目录后手动导入。").into()
-                            );
+            let name = tool.target_name();
+            let found = match outputs.as_slice() {
+                [] => {
+                    let reason = match expected {
+                        Ok(path) => format!(
+                            "请先运行{name}，等待 {root}/{path} 生成 {}",
+                            tool.required_files().join(" 和 ")
+                        ),
+                        Err(err) => err,
+                    };
+                    return Err(Error::Invalid(format!(
+                        "{reason}，或按运行日志手动导入产物。"
+                    )));
+                }
+                [only] if !dual_only && expected.as_ref() == Ok(&only.key) => only.key.clone(),
+                _ => {
+                    let title = match &expected {
+                        _ if dual_only => format!("选择{name}开发产物"),
+                        Ok(path) if outputs.iter().any(|item| item.key == *path) => {
+                            format!("选择{name}开发产物")
                         }
-                        let expected = if layout.cli || layout.script_exists(target) {
-                            layout
-                                .script_output(target)
-                                .unwrap_or_else(|_| script_default.to_owned())
-                        } else {
-                            builtin_default.to_owned()
-                        };
-                        return Err(format!(
-                            "请先运行{}，等待生成 {dir}{expected}/app.json，或在运行日志确认产物目录后手动导入。",
-                            if wechat { "微信小程序" } else { "支付宝小程序" }
-                        )
-                        .into());
-                    }
-                    [only] => only.key.clone(),
-                    _ => host::pick(
-                        if wechat {
-                            "选择微信开发产物"
-                        } else {
-                            "选择支付宝开发产物"
-                        },
-                        &outputs,
-                    )?
-                    .ok_or(Error::Cancelled)?,
+                        Ok(path) => format!("产物目录 {path} 不完整，请确认是否打开其他{name}产物"),
+                        Err(err) => format!("{err}，请确认是否打开其他{name}产物"),
+                    };
+                    host::pick(&title, &outputs)?.ok_or(Error::Cancelled)?
                 }
             };
             self.require_tool(

@@ -27,8 +27,12 @@ def smoke(version):
     page = root / 'pages/home/index.vue'
     page.parent.mkdir(parents=True)
     (root / 'pages.json').write_text('{"pages":[{"path":"pages/home/index"}]}', encoding='utf-8')
+    # 单独申请空闲端口，避免误把本机其他服务占用的默认端口视为测试进程未退出。
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        http_port = probe.getsockname()[1]
     (root / 'manifest.json').write_text(json.dumps(dict(
-        name='Smoke', appid='__UNI__A1100AA', vueVersion=version,
+        h5={'devServer': {'port': http_port}}, name='Smoke', appid='__UNI__A1100AA', vueVersion=version,
         sassImplementationName='node-sass' if version == '2' else 'dart-sass')), encoding='utf-8')
     (root / 'App.vue').write_text('<script>export default {}</script>', encoding='utf-8')
     main = ("import Vue from 'vue';import App from './App.vue';new Vue({...App}).$mount()"

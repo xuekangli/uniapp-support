@@ -27,8 +27,18 @@ impl Tool {
         }
     }
 
+    /// 自动打开与工具菜单使用相同的校验规则，避免仅凭 app.json 选中半成品。
+    pub(super) fn has_output(self, project: &Project, dir: &str) -> Result<bool, Error> {
+        for file in self.required_files() {
+            if !project.exists(&format!("{dir}/{file}"))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// 判断产物目录是否完整所需的清单文件。
-    fn required_files(self) -> &'static [&'static str] {
+    pub(super) fn required_files(self) -> &'static [&'static str] {
         match self {
             Self::Weixin => &["app.json", "project.config.json"],
             Self::Alipay => &["app.json", "mini.project.json"],
@@ -329,12 +339,11 @@ pub(super) fn handle(pending: &mut Vec<Pending>, event: &Event, project: &Projec
                 let request = pending.remove(i);
                 host::cancel_schedule(&request.timer);
                 let path = format!("{}/{}", root.trim_end_matches(['/', '\\']), request.dir);
-                let required = request.tool.required_files();
-                if required.iter().all(|f| {
-                    project
-                        .exists(&format!("{}/{f}", request.dir))
-                        .unwrap_or(false)
-                }) {
+                if request
+                    .tool
+                    .has_output(project, &request.dir)
+                    .unwrap_or(false)
+                {
                     let _ = open(request.tool, &path);
                 } else {
                     let title = format!("{}产物目录不完整", request.tool.target_name());
