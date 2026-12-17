@@ -2,9 +2,9 @@
 
 <img src="./icon.svg" alt="Uniapp Support 图标" width="64" height="64">
 
-Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序、支付宝小程序（也可同时启动双端）和 Android。
+Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序、支付宝小程序和 Android。
 
-**0.2.2 新功能**　新增支付宝小程序运行、构建与自动打开支持，可显式配置同时运行微信和支付宝。产物目录支持读取脚本中的 `UNI_OUTPUT_DIR`，并保留根布局工程原有的内置编译方式；运行环境检查结果通过插件通知反馈。[查看更新说明](./CHANGELOG.md)
+**0.2.2 新功能**　新增支付宝小程序运行、构建与自动打开支持。微信和支付宝各自使用独立的运行配置。产物目录支持读取脚本中的 `UNI_OUTPUT_DIR`，并保留根布局工程原有的内置编译方式；运行环境检查结果通过插件通知反馈。[查看更新说明](./CHANGELOG.md)
 
 兼容基准为 OpenIDEA 0.1.58（插件 API 1.21），主要验证环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
 
@@ -29,7 +29,7 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 ## 配置和运行微信小程序
 
-升级后请重新打开工程，检查新增的开发者工具权限。
+升级后请重新打开工程，检查开发者工具权限。如果旧运行配置提示目标已失效，请在 **编辑运行配置** 中选择需要的平台并保存。
 
 1. 打开 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页。HBuilderX 工程选中 `process:hbuilderx-node` 并绑定安装目录下的 `plugins/node/node.exe`。以前为 H5 授权过的用户可复用该绑定。
 2. 若希望自动打开开发者工具，勾选 `run.output`，并把 `process:wechat-cli` 绑定到微信开发者工具目录中的 `cli.bat`（macOS 选 `cli`）。在微信开发者工具的安全设置中开启服务端口。未授权时仍可监听编译。
@@ -38,34 +38,13 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 5. 插件只在本次运行首次编译成功且输出目录含 `app.json` 和 `project.config.json` 时请求打开一次。保持 Run 窗口中的进程运行，保存源码会重新编译。点停止结束监听。
 6. 自动打开等待最多 5 分钟。若使用自定义脚本、输出路径或日志格式，可通过 **工具 → Uniapp Support：在微信开发者工具打开开发产物** 选择完整的产物目录，或按 Run 日志手动导入。
 
-## 配置和运行支付宝小程序、双端预览
+## 配置和运行支付宝小程序
 
 1. 在 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页勾选 `run.output`，并把 `process:alipay-cli` 绑定到支付宝小程序开发者工具的启动文件。macOS 选择 `/Applications/小程序开发者工具.app/Contents/MacOS/小程序开发者工具`。在 **工具 → Uniapp Support：配置运行环境** 点 **检查支付宝运行环境** 可以一次查看项目脚本、依赖和授权缺项；检查通过会发送插件通知，支付宝工具无法无副作用验证时显示“已授权，启动尚未验证”。
 2. 在顶部选择 **运行支付宝小程序（项目脚本）** 或 **运行支付宝小程序**。CLI 工程执行项目自己的 `dev:mp-alipay`，HBuilderX 工程使用独立编译器。首次编译成功后，插件会以 lite 窗口打开本次产物。内置编译默认写入 `unpackage/dist/dev/mp-alipay`，项目脚本默认写入 `dist/dev/mp-alipay`。
-3. 需要同时启动两端时，双端目标需要显式配置：在 **编辑运行配置** 中新建 **Uniapp Support** 配置，目标选择 **同时运行微信 + 支付宝**，工作目录填当前工程目录。插件执行项目的 `dev:all`，按完成行中的 `mp-weixin`、`mp-alipay` 标记分别打开对应开发者工具。无法识别标记或超时会在通知中提示手动导入位置。建议的跨平台 `dev:all` 脚本如下（保存为 `scripts/dev-all.cjs`，并在 `package.json` 中配置 `"dev:all": "node scripts/dev-all.cjs"`）：
-
-   ```js
-   const { spawn } = require('node:child_process')
-   const { createInterface } = require('node:readline')
-
-   for (const platform of ['mp-weixin', 'mp-alipay']) {
-     const child = spawn('npm', ['run', `dev:${platform}`], {
-       shell: process.platform === 'win32',
-       stdio: ['ignore', 'pipe', 'pipe'],
-     })
-     // 每个平台的两个输出流分别按行读取，避免分段输出截断编译完成提示。
-     for (const input of [child.stdout, child.stderr]) {
-       const lines = createInterface({ input, crlfDelay: Infinity })
-       // 一行只加一次平台标记，流结束时也会转发没有换行符的最后一行。
-       lines.on('line', line => process.stdout.write(`[${platform}] ${line}\n`))
-     }
-   }
-   ```
-
-   这个示例要求项目同时提供 `dev:mp-weixin` 和 `dev:mp-alipay`。已复制旧版示例的项目，请同步更新自己的 `scripts/dev-all.cjs`。插件升级不会改写项目脚本。
-
+3. 如需切换平台，在顶部选择 **运行微信小程序** 或 **运行支付宝小程序**。根布局工程可以直接使用内置 Node，无需增加项目脚本。保存源码后，当前运行的编译器会自动更新对应产物。
 4. 在工具菜单中选择 **在支付宝开发者工具打开开发产物** 可以手动打开已有项目。使用关联应用或需要账号的功能时，请按开发者工具提示登录。
-5. 两个平台的自动打开权限相互独立。缺少一端权限时，该端仍可编译，按 Run 日志手动导入即可。
+5. 微信和支付宝分别授权。未授权自动打开时仍可编译，按 Run 日志手动导入即可。
 
 ### 产物目录和依赖检查
 
@@ -73,7 +52,6 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 - 手动打开时，微信需要 `app.json` 和 `project.config.json`，支付宝需要 `app.json` 和 `mini.project.json`。指定目录没有完整产物时，插件会提示重新编译，不会直接打开旧的 `dist/dev` 目录。如果有其他可用的内置产物，会先显示完整路径供你选择。
 - 根布局工程按目标选择编译器。例如只配置支付宝脚本时，微信仍可使用内置 Node。只有使用包管理器运行当前脚本时，环境检查才要求安装项目依赖。
-- 单独运行某个平台时无需日志前缀。双端模式要在每条完成提示所在行写入对应的平台标记。
 
 ## 多项目工作区
 
@@ -94,7 +72,6 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | 运行 H5 | 用 HBuilderX 内置 Node 启动 Vue 2 / Vue 3 开发服务，可关闭 HBuilderX | 项目的 `dev:h5` |
 | 运行微信小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-weixin`，同样支持自动打开 |
 | 运行支付宝小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-alipay`，同样支持自动打开 |
-| 同时运行微信 + 支付宝 | — | 需显式配置；执行项目的 `dev:all`，按 `mp-weixin`/`mp-alipay` 标记自动打开 |
 | 运行 Android | 内置 Node 监听编译，连接设备后同步到标准基座 | 同样使用内置 Node，从工程源码目录编译 |
 | 构建 Web 静态文件 | `unpackage/dist/build/h5/` | `build:h5` |
 | 构建微信小程序代码 | `unpackage/dist/build/mp-weixin/` | `build:mp-weixin` |

@@ -2,29 +2,35 @@
 <html lang="zh-CN"><meta charset="utf-8"><title>Uniapp Support 运行目标</title>
 <style>body{font:14px system-ui;color:inherit}select{font:inherit;margin-left:.5em}p{font-size:13px;line-height:1.5;margin:8px 0}</style>
 <label>运行目标<select id="target">
-<option value="uni-web">运行 H5</option><option value="uni-weixin">运行微信小程序</option><option value="uni-alipay">运行支付宝小程序</option><option value="uni-both">同时运行微信 + 支付宝</option><option value="uni-android">运行 Android</option>
+<option value="uni-web">运行 H5</option><option value="uni-weixin">运行微信小程序</option><option value="uni-alipay">运行支付宝小程序</option><option value="uni-android">运行 Android</option>
 <option value="uni-build-web">构建 Web 静态文件</option><option value="uni-build-weixin">构建微信小程序代码</option><option value="uni-build-alipay">构建支付宝小程序代码</option><option value="uni-build-android">构建 Android 本地资源</option></select></label>
 <p>多项目工作区可用「工作目录」指定子工程，例如 <code>$PROJECT_DIR$/my-app</code>。CLI 工程选包含 package.json 的目录。</p>
 <p id="wechat" hidden>微信自动打开需要授权 <code>run.output</code>，并将 <code>process:wechat-cli</code> 绑定到微信开发者工具的 <code>cli.bat</code>（macOS 选 <code>cli</code>）。在「工具 → Uniapp Support：配置运行环境」点「检查微信运行环境」。</p>
 <p id="alipay" hidden>支付宝自动打开需要授权 <code>run.output</code>，并将 <code>process:alipay-cli</code> 绑定到支付宝开发者工具启动文件（macOS 为应用内 <code>Contents/MacOS/小程序开发者工具</code>）。开发者工具提示登录时再扫码。</p>
+<p id="obsolete" hidden>原运行目标已失效，请重新选择运行目标并保存。</p>
 <script>
 const wechat = document.getElementById("wechat");
 const alipay = document.getElementById("alipay");
 const field = document.getElementById("target");
 const form = openidea.runConfig;
-// 自动配置以检测到的目标为初始值，手动创建的配置默认运行 H5。
+const obsolete = document.getElementById("obsolete");
+// 按选择的目标显示授权提示，旧配置保留未选中状态，等待用户明确选择。
+function updateHints() {
+  obsolete.hidden = field.selectedIndex >= 0;
+  wechat.hidden = field.value !== "uni-weixin";
+  alipay.hidden = field.value !== "uni-alipay";
+}
+// 自动配置采用检测到的目标，新建的空白配置才默认使用 H5。
 function show(config) {
-  field.value = config.params?.uniTarget || config.id?.split(":").pop()?.replace(/-script$/, "") || "uni-web";
-  if (field.selectedIndex < 0) field.value = "uni-web";
-  wechat.hidden = !["uni-weixin", "uni-both"].includes(field.value);
-  alipay.hidden = !["uni-alipay", "uni-both"].includes(field.value);
+  const detected = config.id?.split(":").pop()?.replace(/-script$/, "");
+  field.value = config.params?.uniTarget || (detected?.startsWith("uni-") ? detected : "uni-web");
+  updateHints();
 }
 form.onChange(show);
 Promise.resolve(form.get()).then(show);
 // 仅修改目标，保留宿主的工作目录和其他参数。
 field.onchange = async () => {
-  wechat.hidden = !["uni-weixin", "uni-both"].includes(field.value);
-  alipay.hidden = !["uni-alipay", "uni-both"].includes(field.value);
+  updateHints();
   const config = await form.get();
   form.patch({params: {...config.params, uniTarget: field.value}});
 };

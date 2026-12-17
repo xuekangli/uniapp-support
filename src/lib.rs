@@ -25,9 +25,6 @@ const TARGETS: [(&str, &str); 8] = [
     ("uni-build-android", "构建 Android 本地资源"),
 ];
 
-/// 同时启动微信和支付宝监听；需用户在运行配置中显式选择，执行项目的 dev:all。
-const BOTH_TARGET: (&str, &str) = ("uni-both", "同时运行微信 + 支付宝");
-
 /// 需要自动打开或手动打开的小程序开发者工具。
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -198,7 +195,7 @@ impl Layout {
             Value::Null
         };
         let scripts = pkg["scripts"].clone();
-        // 只有明确的平台脚本才把根布局识别为 CLI 工程；dev:all 需用户显式配置双端目标。
+        // 只有明确的平台脚本才把根布局识别为 CLI 工程。
         let uni_script = scripts.as_object().is_some_and(|scripts| {
             scripts.keys().any(|k| {
                 matches!(
@@ -249,7 +246,6 @@ impl Layout {
             "uni-web" => Some("dev:h5"),
             "uni-weixin" => Some("dev:mp-weixin"),
             "uni-alipay" => Some("dev:mp-alipay"),
-            "uni-both" => Some("dev:all"),
             "uni-build-web" => Some("build:h5"),
             "uni-build-weixin" => Some("build:mp-weixin"),
             "uni-build-alipay" => Some("build:mp-alipay"),
@@ -288,9 +284,6 @@ impl Layout {
 
     /// 生成实际运行的参数数组。根布局工程保留内置编译方式，仅在对应脚本存在时使用项目脚本。
     fn command(&self, id: &str, project: &Project) -> Result<(String, Vec<String>), Error> {
-        if id == "uni-both" {
-            return self.script_command(id);
-        }
         if !TARGETS.iter().any(|(target, _)| *target == id) {
             return Err("未知 uni-app 运行目标。".into());
         }
@@ -382,15 +375,12 @@ impl Layout {
         if builtin {
             return Self::builtin_output(id);
         }
-        if id == "uni-both" {
-            return Err("双端目标没有单一产物目录。".into());
-        }
         self.script_output(id)
     }
 }
 
 impl RunConfigurations for UniApp {
-    /// 配置枚举只读项目文件；只为实际存在的项目脚本生成配置，双端目标需手动选择。
+    /// 配置枚举只读项目文件；只为实际存在的项目脚本生成配置。
     fn configurations(&mut self, root: &str) -> Vec<PluginRunConfiguration> {
         self.script_managers.remove(&root.replace('\\', "/"));
         let Some(project) = host::project_of(root) else {
@@ -504,7 +494,7 @@ impl Plugin for UniApp {
         let root = project.as_ref().and_then(|p| p.root().ok());
         for event in events {
             if let Event::Timer(timer) = event {
-                devtools::expire(&mut self.devtools, timer, root.as_deref());
+                devtools::expire(&mut self.devtools, timer);
             } else if let (Some(project), Some(root)) = (&project, &root) {
                 devtools::handle(&mut self.devtools, event, project, root);
             }
@@ -598,10 +588,7 @@ impl Plugin for UniApp {
             let builtin = Layout::builtin_output(target)?;
             // 仅在有相应脚本或 CLI 布局时查脚本目录。显式输出目录取代 CLI 默认目录，
             // 不应因目标尚未构建而回退到旧的 dist/dev 产物。
-            let has_script = layout.in_src || layout.script_exists(target);
-            // dev:all 也可能是其他任务。仅有该脚本时不能据此静默选择历史 CLI 目录。
-            let dual_only = !has_script && layout.script_exists("uni-both");
-            let expected = if has_script || dual_only {
+            let expected = if layout.in_src || layout.script_exists(target) {
                 layout.script_output(target)
             } else {
                 Ok(builtin.clone())
@@ -629,10 +616,9 @@ impl Plugin for UniApp {
                         "{reason}，或按运行日志手动导入产物。"
                     )));
                 }
-                [only] if !dual_only && expected.as_ref() == Ok(&only.key) => only.key.clone(),
+                [only] if expected.as_ref() == Ok(&only.key) => only.key.clone(),
                 _ => {
                     let title = match &expected {
-                        _ if dual_only => format!("选择{name}开发产物"),
                         Ok(path) if outputs.iter().any(|item| item.key == *path) => {
                             format!("选择{name}开发产物")
                         }
@@ -659,6 +645,14 @@ impl Plugin for UniApp {
             .or(detected)
             .unwrap_or("uni-web");
         let target = target.strip_suffix("-script").unwrap_or(target);
+        // 旧配置不能回退到其他运行目标，也不能沿用历史命令。
+        let title = TARGETS
+            .iter()
+            .find(|(id, _)| *id == target)
+            .map(|(_, title)| *title)
+            .ok_or_else(|| {
+                Error::Invalid("运行目标已失效，请在「编辑运行配置」中重新选择运行目标。".into())
+            })?;
         // 仅自动检测项由宿主按照 ID 固定可执行文件。用户配置按自己的目标和工作目录重新识别。
         let automatic = detected.filter(|_| snap["detected"] == true);
         let script = automatic.is_some_and(|id| id.ends_with("-script"));
@@ -687,21 +681,12 @@ impl Plugin for UniApp {
             return Err(Error::Invalid(message.into()));
         }
         let (program, mut args) = if auto_builtin {
-            if !TARGETS.iter().any(|(id, _)| *id == target) {
-                return Err("未知 uni-app 运行目标。".into());
-            }
             (HX_NODE.into(), compiler_args(&project, &layout, target)?)
         } else {
             layout.command(target, &project)?
         };
         // 以本次实际选择的编译器为准；保存配置和自动检测都必须一致。
         let builtin = program == HX_NODE;
-        let title = TARGETS
-            .iter()
-            .chain([&BOTH_TARGET])
-            .find(|(id, _)| *id == target)
-            .map(|(_, title)| *title)
-            .unwrap_or(target);
         self.require_tool(&program, title)?;
         if program == HX_NODE {
             // 短检查能在 Run 中报告绑错 Node 或缺少编译器；开发服务交给宿主管理。
@@ -730,64 +715,23 @@ impl Plugin for UniApp {
         {
             return Err(format!("缺少项目依赖，请先在 {root} 执行 {program} install。").into());
         }
-        match target {
-            "uni-weixin" => match layout.output_for("uni-weixin", builtin) {
+        // 每个运行配置只订阅自己进程的输出，并在首次编译成功后打开对应开发者工具。
+        let tool = match target {
+            "uni-weixin" => Some(Tool::Weixin),
+            "uni-alipay" => Some(Tool::Alipay),
+            _ => None,
+        };
+        if let Some(tool) = tool {
+            match layout.output_for(target, builtin) {
                 Ok(output) => {
-                    self.wait_for_tools(
-                        &project,
-                        &snap,
-                        &[(Tool::Weixin, format!("{dir}{output}"), None)],
-                    )?;
+                    self.wait_for_tool(&project, &snap, tool, format!("{dir}{output}"))?
                 }
                 Err(reason) => host::notify(
                     NotificationLevel::Warning,
-                    "无法定位微信产物目录",
+                    &format!("无法定位{}产物目录", tool.target_name()),
                     &format!("{reason}。编译完成后请按 Run 日志手动导入产物。"),
                 ),
-            },
-            "uni-alipay" => match layout.output_for("uni-alipay", builtin) {
-                Ok(output) => {
-                    self.wait_for_tools(
-                        &project,
-                        &snap,
-                        &[(Tool::Alipay, format!("{dir}{output}"), None)],
-                    )?;
-                }
-                Err(reason) => host::notify(
-                    NotificationLevel::Warning,
-                    "无法定位支付宝产物目录",
-                    &format!("{reason}。编译完成后请按 Run 日志手动导入产物。"),
-                ),
-            },
-            "uni-both" => {
-                let mut targets = Vec::new();
-                let mut problems = Vec::new();
-                for (tool, id, marker) in [
-                    (Tool::Weixin, "uni-weixin", Some("mp-weixin")),
-                    (Tool::Alipay, "uni-alipay", Some("mp-alipay")),
-                ] {
-                    match layout.output_for(id, false) {
-                        Ok(output) => {
-                            targets.push((tool, format!("{dir}{output}"), marker));
-                        }
-                        Err(err) => problems.push(format!("{}：{err}", tool.target_name())),
-                    }
-                }
-                if !problems.is_empty() {
-                    host::notify(
-                        NotificationLevel::Warning,
-                        "无法定位双端产物目录",
-                        &format!(
-                            "{}\n编译完成后请按 Run 日志手动导入对应产物。",
-                            problems.join("\n")
-                        ),
-                    );
-                }
-                if !targets.is_empty() {
-                    self.wait_for_tools(&project, &snap, &targets)?;
-                }
             }
-            _ => {}
         }
         // 发布前显示默认产物位置；无法可靠解析自定义目录时提示以编译器输出为准。
         if target.starts_with("uni-build-") {

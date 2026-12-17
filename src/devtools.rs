@@ -11,10 +11,8 @@ pub(super) struct Pending {
     config: String,
     dir: String,
     tool: Tool,
-    marker: Option<&'static str>,
     run: Option<String>,
     tail: String,
-    warned: bool,
     pub(super) timer: String,
 }
 
@@ -93,39 +91,14 @@ pub(super) fn open(tool: Tool, path: &str) -> Result<(), Error> {
     }
 }
 
-/// 运行日志中的编译完成匹配结果。
-enum Completion {
-    /// 匹配到当前平台或单平台的编译完成行。
-    Done,
-    /// 出现了完成行但缺少平台标记，无法判断属于哪一端。
-    Unmarked,
-    /// 尚未出现编译完成行。
-    Waiting,
-}
-
-/// 单行输出匹配编译完成提示；双端运行时按平台标记区分各自的完成行。
-fn completion(text: &str, marker: Option<&str>) -> Completion {
-    let mut unmarked = false;
-    for line in text.split(['\r', '\n']) {
-        let done = (line.contains("Build complete.")
+/// 只匹配同一行中的编译完成提示，避免拼接不同日志行误判成功。
+fn compilation_finished(text: &str) -> bool {
+    text.split(['\r', '\n']).any(|line| {
+        (line.contains("Build complete.")
             && (line.contains("DONE") || line.contains("Watching for changes")))
             || line.contains("编译完成。正在监听")
-            || line.contains("编译成功。正在监听");
-        if !done {
-            continue;
-        }
-        match marker {
-            None => return Completion::Done,
-            Some(marker) if line.contains(marker) => return Completion::Done,
-            Some(_) if line.contains("mp-weixin") || line.contains("mp-alipay") => {}
-            Some(_) => unmarked = true,
-        }
-    }
-    if unmarked {
-        Completion::Unmarked
-    } else {
-        Completion::Waiting
-    }
+            || line.contains("编译成功。正在监听")
+    })
 }
 
 /// 只保留最近一段输出，避免跨块的完成行丢失又限制内存。
@@ -141,46 +114,40 @@ fn trim_tail(tail: &mut String) {
 }
 
 impl UniApp {
-    /// 按平台独立检查自动打开权限；缺少一端权限时其他已授权平台仍可正常自动打开。
-    pub(super) fn wait_for_tools(
+    /// 检查选定平台的授权，缺少工具时保留编译并提示手动导入。
+    pub(super) fn wait_for_tool(
         &mut self,
         project: &Project,
         snap: &Value,
-        targets: &[(Tool, String, Option<&'static str>)],
+        tool: Tool,
+        dir: String,
     ) -> Result<(), Error> {
         let root = project.root()?;
         let config = crate::detector_id(snap)
             .or_else(|| snap["id"].as_str())
             .unwrap_or_default();
-        let mut ready = Vec::new();
-        for (tool, dir, marker) in targets {
-            let mut issues = Vec::new();
-            if !self.grants.iter().any(|g| g == "run.output") {
-                issues.push("请勾选 run.output，允许识别首次编译成功的提示。".to_owned());
-            }
-            let issue = match tool {
-                Tool::Weixin => self.wechat_cli_issue(project),
-                Tool::Alipay => self.alipay_cli_issue(),
-            };
-            if let Some(issue) = issue {
-                issues.push(issue);
-            }
-            if issues.is_empty() {
-                ready.push((*tool, dir.clone(), *marker));
-            } else {
-                let path = format!("{root}/{dir}");
-                let _ = host::notify_with_actions(
-                    NotificationLevel::Warning,
-                    &format!("{}将继续编译，暂不自动打开", tool.target_name()),
-                    &format!("{}\n配置后重新运行，或手动导入 {path}。", issues.join("\n")),
-                    &[
-                        NotificationAction::new("前往工具授权", "permissions"),
-                        NotificationAction::new("运行环境", "setup"),
-                    ],
-                );
-            }
+        let mut issues = Vec::new();
+        if !self.grants.iter().any(|g| g == "run.output") {
+            issues.push("请勾选 run.output，允许识别首次编译成功的提示。".to_owned());
         }
-        if ready.is_empty() {
+        let issue = match tool {
+            Tool::Weixin => self.wechat_cli_issue(project),
+            Tool::Alipay => self.alipay_cli_issue(),
+        };
+        if let Some(issue) = issue {
+            issues.push(issue);
+        }
+        if !issues.is_empty() {
+            let path = format!("{root}/{dir}");
+            let _ = host::notify_with_actions(
+                NotificationLevel::Warning,
+                &format!("{}将继续编译，暂不自动打开", tool.target_name()),
+                &format!("{}\n配置后重新运行，或手动导入 {path}。", issues.join("\n")),
+                &[
+                    NotificationAction::new("前往工具授权", "permissions"),
+                    NotificationAction::new("运行环境", "setup"),
+                ],
+            );
             return Ok(());
         }
 
@@ -193,40 +160,36 @@ impl UniApp {
             true
         });
         // 宿主最多允许同时存在 16 个计时器。prepare 后未能启动或迟迟没有成功输出时回收订阅。
-        for (tool, dir, marker) in ready {
-            let timer = (0..16)
-                .map(|i| format!("uni-devtool-{i}"))
-                .find(|key| !self.devtools.iter().any(|p| &p.timer == key));
-            let ready_timer = timer.filter(|key| {
-                !config.is_empty()
-                    && (!self.devtools.is_empty()
-                        || (host::subscribe(EventKind::RunStarted).is_ok()
-                            && host::subscribe(EventKind::RunExited).is_ok()
-                            && host::subscribe(EventKind::RunOutput).is_ok()))
-                    && host::schedule(key, 300_000).is_ok()
+        let timer = (0..16)
+            .map(|i| format!("uni-devtool-{i}"))
+            .find(|key| !self.devtools.iter().any(|p| &p.timer == key));
+        let ready_timer = timer.filter(|key| {
+            !config.is_empty()
+                && (!self.devtools.is_empty()
+                    || (host::subscribe(EventKind::RunStarted).is_ok()
+                        && host::subscribe(EventKind::RunExited).is_ok()
+                        && host::subscribe(EventKind::RunOutput).is_ok()))
+                && host::schedule(key, 300_000).is_ok()
+        });
+        if let Some(timer) = ready_timer {
+            self.devtools.push(Pending {
+                root,
+                config: config.into(),
+                dir,
+                tool,
+                run: None,
+                tail: String::new(),
+                timer,
             });
-            if let Some(timer) = ready_timer {
-                self.devtools.push(Pending {
-                    root: root.clone(),
-                    config: config.into(),
-                    dir,
-                    tool,
-                    marker,
-                    run: None,
-                    tail: String::new(),
-                    warned: false,
-                    timer,
-                });
-            } else {
-                let path = format!("{root}/{dir}");
-                host::notify(
-                    NotificationLevel::Warning,
-                    &format!("{}无法启用自动打开", tool.target_name()),
-                    &format!(
-                        "请在编译完成后通过工具菜单打开开发者工具，或按 Run 日志手动导入 {path}。"
-                    ),
-                );
-            }
+        } else {
+            let path = format!("{root}/{dir}");
+            host::notify(
+                NotificationLevel::Warning,
+                &format!("{}无法启用自动打开", tool.target_name()),
+                &format!(
+                    "请在编译完成后通过工具菜单打开开发者工具，或按 Run 日志手动导入 {path}。"
+                ),
+            );
         }
         if self.devtools.is_empty() {
             unsubscribe();
@@ -236,32 +199,25 @@ impl UniApp {
 }
 
 /// 计时器到期仍未匹配到完成信号时回收等待项并提示手动导入位置。
-pub(super) fn expire(pending: &mut Vec<Pending>, timer: &str, root: Option<&str>) {
-    let mut expired = Vec::new();
-    pending.retain(|p| {
-        if p.timer == timer {
-            expired.push((p.tool, p.dir.clone(), p.root.clone()));
-            false
-        } else {
-            true
-        }
-    });
-    for (tool, dir, pending_root) in expired {
-        let base = root.unwrap_or(&pending_root).trim_end_matches(['/', '\\']);
-        let path = if base.is_empty() {
-            dir
-        } else {
-            format!("{base}/{dir}")
-        };
-        let name = tool.target_name();
-        host::notify(
-            NotificationLevel::Warning,
-            &format!("{name}自动打开超时"),
-            &format!(
-                "未识别到{name}编译完成信号。请在编译完成后按 Run 日志手动导入 {path}，或通过工具菜单手动打开产物。"
-            ),
-        );
-    }
+pub(super) fn expire(pending: &mut Vec<Pending>, timer: &str) {
+    let Some(index) = pending.iter().position(|p| p.timer == timer) else {
+        return;
+    };
+    // 计时器属于原始工程，即使焦点已经切换也应显示该工程的目录。
+    let request = pending.remove(index);
+    let path = format!(
+        "{}/{}",
+        request.root.trim_end_matches(['/', '\\']),
+        request.dir
+    );
+    let name = request.tool.target_name();
+    host::notify(
+        NotificationLevel::Warning,
+        &format!("{name}自动打开超时"),
+        &format!(
+            "未识别到{name}编译完成信号。请在编译完成后按 Run 日志手动导入 {path}，或通过工具菜单手动打开产物。"
+        ),
+    );
 }
 
 /// 当前没有待打开的工程时，不再接收任何运行日志。
@@ -308,51 +264,35 @@ pub(super) fn handle(pending: &mut Vec<Pending>, event: &Event, project: &Projec
             let Ok(output) = serde_json::from_str::<RunOutputEvent>(data) else {
                 return;
             };
-            let mut i = 0;
-            while i < pending.len() {
-                let p = &mut pending[i];
-                if p.root != root || p.run.as_ref() != Some(&output.run_id) {
-                    i += 1;
-                    continue;
-                }
-                p.tail.push_str(&output.text);
-                match completion(&p.tail, p.marker) {
-                    Completion::Done => {}
-                    state => {
-                        if matches!(state, Completion::Unmarked) && !p.warned {
-                            p.warned = true;
-                            let path = format!("{}/{}", root.trim_end_matches(['/', '\\']), p.dir);
-                            let name = p.tool.target_name();
-                            host::notify(
-                                NotificationLevel::Warning,
-                                &format!("{name}无法识别平台完成信号"),
-                                &format!(
-                                    "输出中缺少 mp-weixin 等平台标记。如已完成编译，请按 Run 日志手动导入 {path}，或继续等待带平台标记的完成行。"
-                                ),
-                            );
-                        }
-                        trim_tail(&mut p.tail);
-                        i += 1;
-                        continue;
-                    }
-                }
-                let request = pending.remove(i);
-                host::cancel_schedule(&request.timer);
-                let path = format!("{}/{}", root.trim_end_matches(['/', '\\']), request.dir);
-                if request
-                    .tool
-                    .has_output(project, &request.dir)
-                    .unwrap_or(false)
-                {
-                    let _ = open(request.tool, &path);
-                } else {
-                    let title = format!("{}产物目录不完整", request.tool.target_name());
-                    host::notify(
-                        NotificationLevel::Warning,
-                        &title,
-                        &format!("请检查 {path} 或手动导入脚本生成的目录。"),
-                    );
-                }
+            // 一个运行编号只对应一个开发者工具，不消费其他独立运行的输出。
+            let Some(i) = pending
+                .iter()
+                .position(|p| p.root == root && p.run.as_ref() == Some(&output.run_id))
+            else {
+                return;
+            };
+            let tail = &mut pending[i].tail;
+            tail.push_str(&output.text);
+            if !compilation_finished(tail) {
+                trim_tail(tail);
+                return;
+            }
+            let request = pending.remove(i);
+            host::cancel_schedule(&request.timer);
+            let path = format!("{}/{}", root.trim_end_matches(['/', '\\']), request.dir);
+            if request
+                .tool
+                .has_output(project, &request.dir)
+                .unwrap_or(false)
+            {
+                let _ = open(request.tool, &path);
+            } else {
+                let title = format!("{}产物目录不完整", request.tool.target_name());
+                host::notify(
+                    NotificationLevel::Warning,
+                    &title,
+                    &format!("请检查 {path} 或手动导入脚本生成的目录。"),
+                );
             }
         }
         _ => {}
