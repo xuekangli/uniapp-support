@@ -4,7 +4,7 @@
 
 Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序、支付宝小程序（也可同时启动双端）和 Android。
 
-**0.2.1 新功能**　HBuilderX 可以保持关闭。H5、微信小程序和 Android 均支持独立编译与监听，三个本地构建目标也无需打开 HBuilderX。微信小程序首次编译成功后可自动打开微信开发者工具。重新授权后可沿用 HBuilderX 工程的运行配置，新增微信环境检查和一键新建配置。[查看更新说明](./CHANGELOG.md)
+**0.3.0 新功能**　新增支付宝小程序运行、构建与自动打开支持，可显式配置同时运行微信和支付宝。产物目录支持读取脚本中的 `UNI_OUTPUT_DIR`，并保留根布局工程原有的内置编译方式；运行环境检查结果通过插件通知反馈。[查看更新说明](./CHANGELOG.md)
 
 兼容基准为 OpenIDEA 0.1.58（插件 API 1.21），主要验证环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
 
@@ -22,28 +22,45 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 1. 打开 **设置 → 插件 → 插件市场**，搜索 **Uniapp Support** 并安装。已安装的用户可在插件详情的 **新功能** 标签查看当前版本的变化。
 2. 如需安装指定版本，可使用本地构建的 `.oiplugin`，或从 [GitHub Releases](https://github.com/xuekangli/uniapp-support/releases) 下载已发布版本及其校验文件。在插件设置页点击齿轮，选择 **管理插件 → 从插件包文件安装…**。安装后即可使用编辑功能；首次运行 H5 时再继续后两步。
-3. 打开并信任 uni-app **项目根目录**，或按下文[多项目工作区](#多项目工作区)的说明打开上级目录。对源码位于 `src/` 的 CLI 工程，打开同时包含 `package.json` 和 `src/` 的目录。进入 **设置 → 插件 → Uniapp Support → 运行环境**，保留 **当前项目的主要工具**，点 **检查工具**。结果直接显示在按钮下方。
-   - 显示需要绑定时，点同页的 **选择程序文件…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 工程在 **uni-app 独立编译器** 一行选择安装目录里的 `plugins/node/node.exe`。选「全局」后其他项目可复用。授权后即可点运行。
-   - OpenIDEA 0.1.58 的设置按钮只给校验提示提供页内文字位置，检查报告会使用这个位置和颜色。请以“检查通过”或“需要配置”的文字为准。包管理器和固定安卓设备偏好在 **高级设置**。
+3. 打开并信任 uni-app **项目根目录**，或按下文[多项目工作区](#多项目工作区)的说明打开上级目录。对源码位于 `src/` 的 CLI 工程，打开同时包含 `package.json` 和 `src/` 的目录。进入 **设置 → 插件 → Uniapp Support → 运行环境**，保留 **当前项目的主要工具**，点 **检查所选工具**。检查通过会发送插件通知，缺少配置时会在按钮下方列出修复项。
+   - 显示需要绑定时，先在“要检查或配置的工具”选择对应工具，再点同页的 **绑定所选工具…**。由 OpenIDEA 的原生权限页确认可执行文件。Windows 的 HBuilderX 工程在 **uni-app 独立编译器** 一行选择安装目录里的 `plugins/node/node.exe`。选「全局」后其他项目可复用。授权后即可点运行。
+   - 检查通过使用插件通知提示；缺少配置或绑定信息时会显示在按钮下方。包管理器和固定安卓设备偏好在 **高级设置**。
 4. 关闭设置，在主窗口顶部选择 **Uniapp Support · 运行 H5**，点击 ▶。根布局项目也可以点 **工具 → Uniapp Support · 运行 H5**；CLI 工程用 **运行 H5（项目脚本）** 执行项目自己的 `dev:h5`。等 Run 窗口显示编译完成，打开日志中的本地地址预览。修改页面后可在同一窗口观察重新编译，结束时点击停止。
 
 ## 配置和运行微信小程序
 
-已安装早期 0.2.1 测试包时，请从本地插件包文件重新安装修复版，重新打开工程。可通过「运行环境」中是否出现 **检查微信运行环境** 按钮来区分同版本的两个包。
+已安装早期 0.3.0 测试包时，请从本地插件包文件重新安装，重新打开工程。
 
 1. 打开 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页。HBuilderX 工程选中 `process:hbuilderx-node` 并绑定安装目录下的 `plugins/node/node.exe`。以前为 H5 授权过的用户可复用该绑定。
 2. 若希望自动打开开发者工具，勾选 `run.output`，并把 `process:wechat-cli` 绑定到微信开发者工具目录中的 `cli.bat`（macOS 选 `cli`）。在微信开发者工具的安全设置中开启服务端口。未授权时仍可监听编译。
-3. 在 **工具 → Uniapp Support：配置运行环境** 点 **检查微信运行环境**。检查结果通过通知显示，列出当前工程、编译器或项目脚本和依赖、微信 CLI、运行日志授权。配置完整时不会显示警告。需要更换程序文件时，先在“要检查或配置的工具”选择对应工具，再点 **绑定所选工具…**。
+3. 在 **工具 → Uniapp Support：配置运行环境** 点 **检查微信运行环境**。检查通过会发送插件通知，列出编译器或项目脚本和依赖、微信 CLI、运行日志授权，并提醒确认微信开发者工具的服务端口。缺少配置时会在按钮下方列出待处理项。需要更换程序文件时，先在“要检查或配置的工具”选择对应工具，再点 **绑定所选工具…**。
 4. 在顶部选择 **运行微信小程序**，CLI 工程选择 **运行微信小程序（项目脚本）**。要保存独立的运行配置，可在目标工程打开一个源文件，点 **工具 → Uniapp Support：新建微信小程序运行配置…**，核对自动填入的目标和工作目录。每次新建都会保留已有配置。
 5. 插件只在本次运行首次编译成功且输出目录含 `app.json` 和 `project.config.json` 时请求打开一次。保持 Run 窗口中的进程运行，保存源码会重新编译。点停止结束监听。
 6. 自动打开等待最多 5 分钟。若使用自定义脚本、输出路径或日志格式，可通过 **工具 → Uniapp Support：在微信开发者工具打开开发产物** 打开默认目录，或按 Run 日志手动导入。
 
 ## 配置和运行支付宝小程序、双端预览
 
-1. 在 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页勾选 `run.output`，并把 `process:alipay-cli` 绑定到支付宝小程序开发者工具的启动文件。macOS 选择 `/Applications/小程序开发者工具.app/Contents/MacOS/小程序开发者工具`。在 **工具 → Uniapp Support：配置运行环境** 点 **检查支付宝运行环境** 可以一次查看项目脚本、依赖和授权缺项；检查通过会以通知提示，不会在设置页出现红色错误。
-2. 在顶部选择 **运行支付宝小程序（项目脚本）** 或 **运行支付宝小程序**。CLI 工程执行项目自己的 `dev:mp-alipay`，HBuilderX 工程使用独立编译器。首次编译成功后，插件会以 lite 窗口打开脚本配置的产物目录（优先读取脚本中的 `UNI_OUTPUT_DIR`，默认 `dist/dev/mp-alipay`）。
-3. 需要同时启动两端时，CLI 工程选择 **同时运行微信 + 支付宝（项目脚本）**，执行项目的 `dev:all`。插件会根据输出中的 `mp-weixin`、`mp-alipay` 完成行分别打开对应开发者工具，各打开一次。
-4. 微信输出目录相同地优先采用脚本里的 `UNI_OUTPUT_DIR`，兼容未迁移到 `src/` 的根布局 CLI 工程。工具菜单还提供 **在支付宝开发者工具打开开发产物** 和 **新建支付宝小程序运行配置…**。
+1. 在 **设置 → 插件 → 已安装 → Uniapp Support** 的权限页勾选 `run.output`，并把 `process:alipay-cli` 绑定到支付宝小程序开发者工具的启动文件。macOS 选择 `/Applications/小程序开发者工具.app/Contents/MacOS/小程序开发者工具`。在 **工具 → Uniapp Support：配置运行环境** 点 **检查支付宝运行环境** 可以一次查看项目脚本、依赖和授权缺项；检查通过会发送插件通知，支付宝工具无法无副作用验证时显示“已授权，启动尚未验证”。
+2. 在顶部选择 **运行支付宝小程序（项目脚本）** 或 **运行支付宝小程序**。CLI 工程执行项目自己的 `dev:mp-alipay`，HBuilderX 工程使用独立编译器。首次编译成功后，插件会以 lite 窗口打开脚本配置的产物目录（优先读取脚本中的字面量 `UNI_OUTPUT_DIR`，支持引号、空格和工程内绝对路径；未设置时默认 `dist/dev/mp-alipay`）。
+3. 需要同时启动两端时，双端目标需要显式配置：在 **编辑运行配置** 中新建 **Uniapp Support** 配置，目标选择 **同时运行微信 + 支付宝**，工作目录填当前工程目录。插件执行项目的 `dev:all`，按完成行中的 `mp-weixin`、`mp-alipay` 标记分别打开对应开发者工具。无法识别标记或超时会在通知中提示手动导入位置。建议的跨平台 `dev:all` 脚本如下（保存为 `scripts/dev-all.cjs`，并在 `package.json` 中配置 `"dev:all": "node scripts/dev-all.cjs"`）：
+
+   ```js
+   const { spawn } = require('node:child_process')
+   for (const platform of ['mp-weixin', 'mp-alipay']) {
+     const child = spawn('npm', ['run', `dev:${platform}`], {
+       shell: process.platform === 'win32',
+       stdio: ['ignore', 'pipe', 'pipe'],
+     })
+     const forward = data => {
+       for (const line of String(data).split(/\r?\n/)) {
+         if (line) process.stdout.write(`[${platform}] ${line}\n`)
+       }
+     }
+     child.stdout.on('data', forward)
+     child.stderr.on('data', forward)
+   }
+   ```
+4. 微信和支付宝的项目脚本都优先读取 `UNI_OUTPUT_DIR`，并校验目录属于当前工程；根布局工程未提供对应脚本时保留内置编译方式。工具菜单还提供 **在支付宝开发者工具打开开发产物** 和 **新建支付宝小程序运行配置…**。
 5. 支付宝工具需要登录；使用时若项目声明了插件，请在工具内选择关联应用。未授权自动打开时仍可正常编译和监听，按 Run 日志手动导入产物即可。
 
 ## 多项目工作区
@@ -65,7 +82,7 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | 运行 H5 | 用 HBuilderX 内置 Node 启动 Vue 2 / Vue 3 开发服务，可关闭 HBuilderX | 项目的 `dev:h5` |
 | 运行微信小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-weixin`，同样支持自动打开 |
 | 运行支付宝小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-alipay`，同样支持自动打开 |
-| 同时运行微信 + 支付宝 | — | 项目的 `dev:all`，按平台完成行自动打开两个开发者工具 |
+| 同时运行微信 + 支付宝 | — | 需显式配置；执行项目的 `dev:all`，按 `mp-weixin`/`mp-alipay` 标记自动打开 |
 | 运行 Android | 内置 Node 监听编译，连接设备后同步到标准基座 | 同样使用内置 Node，从工程源码目录编译 |
 | 构建 Web 静态文件 | `unpackage/dist/build/h5/` | `build:h5` |
 | 构建微信小程序代码 | `unpackage/dist/build/mp-weixin/` | `build:mp-weixin` |
@@ -95,7 +112,7 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | --- | --- |
 | 出现 <code>the plugin that detected this configuration is no longer enabled</code> | 确认插件已启用。旧版在重新授权后可能丢失自动检测的入口。安装修复版后重新打开工程，重新选择运行目标。CLI 工程选带「项目脚本」的目标，微信也可通过工具菜单新建配置。 |
 | 顶部没有 uni-app 运行配置 | 多项目工作区请按上文添加配置并指定工作目录。先在工具菜单检查当前项目的运行环境并绑定对应程序。HBuilderX 工程根目录应有 `pages.json`、`manifest.json` 和 `App.vue` 或 `App.nvue`；常规 CLI 工程在 `src/` 下有这两个 JSON 文件。 |
-| 提示未打开 HBuilderX 或要求执行 `cli open` | 检查已启用的插件是否为 0.2.1 或更高版本，重新选择当前版本的运行配置，确认内置 Node 授权有效。 |
+| 提示未打开 HBuilderX 或要求执行 `cli open` | 检查已启用的插件是否为 0.3.0 或更高版本，重新选择当前版本的运行配置，确认内置 Node 授权有效。 |
 | CLI 提示缺少依赖或运行脚本 | 缺依赖时在含 `package.json` 的目录执行 `npm install`、`pnpm install` 或 `yarn install`。缺脚本时，对照上表检查 `package.json` 的 `scripts` 是否包含该目标。 |
 | 微信能编译，但开发者工具没有打开 | 核对 `run.output` 和 `process:wechat-cli` 授权、服务端口、登录状态及终端提示。也可直接导入开发产物目录。 |
 | Android 找不到设备 | 确认手机已接受 USB 调试授权，或模拟器已启动。高级设置中的设备序列号通常留空，一台设备会自动选中，多台时可选择。 |
@@ -141,7 +158,7 @@ $keyPath = "$env:USERPROFILE/.openidea-signing/lixuekang-openidea.key"
 New-Item -ItemType Directory -Force (Split-Path $keyPath) | Out-Null
 if (!(Test-Path -LiteralPath $keyPath)) { openidea-plugin keygen $keyPath }
 New-Item -ItemType Directory -Force release | Out-Null
-$package = "release/lixuekang.uniapp-0.2.1.oiplugin"
+$package = "release/lixuekang.uniapp-0.3.0.oiplugin"
 openidea-plugin build
 if ($LASTEXITCODE -ne 0) { throw "插件构建失败" }
 openidea-plugin pack . --publisher lixuekang --key $keyPath --out $package
@@ -152,7 +169,7 @@ $hash = (Get-FileHash $package -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path $package -Leaf)" | Set-Content "$package.sha256" -Encoding ascii
 ```
 
-把签名包和对应的 SHA-256 附到 GitHub 的 `v0.2.1` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
+把签名包和对应的 SHA-256 附到 GitHub 的 `v0.3.0` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
 
 ## 许可证
 
