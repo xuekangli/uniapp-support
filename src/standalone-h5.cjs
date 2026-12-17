@@ -37,6 +37,10 @@ Object.assign(process.env, {
 process.chdir(compiler)
 console.log('[uni-app] ' + target + ' · Vue ' + version + ' · ' + input)
 if (build || platform !== 'h5') console.log('[uni-app] 产物目录 ' + output)
+// 支付宝开发者工具在后台启动，页面脚本的输出由模拟器控制台提供。
+if (target === 'uni-alipay') {
+  console.log('[uni-app] 支付宝小程序编译和监听日志显示在此处。页面 console.log 请在支付宝开发者工具的调试器中查看。')
+}
 // 仅选择了设备的 Android 运行会由插件附加基座同步代码。
 if (target === 'uni-android' && device) watchAndroid(device, install === 'install')
 // Vue 2 从环境变量读取平台，Vue 3 的 CLI 还会从命令行重新解析平台。

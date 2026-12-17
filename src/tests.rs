@@ -1854,11 +1854,22 @@ fn alipay_opens_once_on_matching_success() {
         )],
         &ctx,
     );
-    assert_eq!(mock.terminals().len(), 1);
-    let terminal = &mock.terminals()[0];
-    assert_eq!(terminal.program, "alipay-cli");
+    // 重编译不得再启动一次，也不能弹出空白终端覆盖运行面板。
+    plugin.handle_events(
+        &[event(
+            "run-output",
+            json!({"runId":"run-1","stream":"stdout","text":"编译完成。正在监听文件变化"}),
+        )],
+        &ctx,
+    );
+    assert!(mock.terminals().is_empty());
+    assert_eq!(plugin.alipay_processes.len(), 1);
+    let (_, path) = &plugin.alipay_processes[0];
+    assert_eq!(path, "/project/unpackage/dist/dev/mp-alipay");
+    let command = devtools::alipay_command(path);
+    assert_eq!(command.program, "alipay-cli");
     assert_eq!(
-        terminal.args,
+        command.args,
         [
             "--",
             "--windowMode",
@@ -1871,7 +1882,21 @@ fn alipay_opens_once_on_matching_success() {
             "launchOnly"
         ]
     );
-    assert!(mock.subscriptions().is_empty() && mock.timers().is_empty());
+    // 只保留进程回收计时器，停止编译不会关闭工具，进程异常退出后给出手动导入路径。
+    assert!(mock.subscriptions().is_empty());
+    assert_eq!(mock.timers().len(), 1);
+    plugin.handle_events(&[event("run-exited", json!({"id":"run-1"}))], &ctx);
+    plugin.handle_events(&[mock.fire_timer(devtools::ALIPAY_TIMER).unwrap()], &ctx);
+    assert_eq!(plugin.alipay_processes.len(), 1);
+    plugin.alipay_processes[0].0.kill().unwrap();
+    plugin.handle_events(&[mock.fire_timer(devtools::ALIPAY_TIMER).unwrap()], &ctx);
+    assert!(plugin.alipay_processes.is_empty() && mock.timers().is_empty());
+    let warning = mock.notifications().last().cloned().unwrap();
+    assert!(
+        warning
+            .body
+            .contains("/project/unpackage/dist/dev/mp-alipay")
+    );
     assert_eq!(
         crate::devtools::path_uri("/project/子工程 A/dist"),
         "file:///project/%E5%AD%90%E5%B7%A5%E7%A8%8B%20A/dist"
@@ -2487,8 +2512,14 @@ fn manual_open_requires_current_complete_output_for_each_platform() {
         mock.add_file(&format!("{custom}/{manifest}"), "{}");
         plugin.run_command(menu, &ctx, None).unwrap();
         let terminals = mock.terminals();
-        assert_eq!(terminals.len(), 1);
-        assert!(terminals[0].args.iter().any(|arg| arg.ends_with(&custom)));
+        if menu == "alipay" {
+            assert!(terminals.is_empty());
+            assert_eq!(plugin.alipay_processes.len(), 1);
+            assert_eq!(plugin.alipay_processes[0].1, format!("/project/{custom}"));
+        } else {
+            assert_eq!(terminals.len(), 1);
+            assert!(terminals[0].args.iter().any(|arg| arg.ends_with(&custom)));
+        }
     }
 }
 

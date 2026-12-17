@@ -63,31 +63,76 @@ pub(super) fn path_uri(path: &str) -> String {
     out
 }
 
-/// 启动开发者工具。支付宝开发者工具的启动文件保持在终端中运行，关闭工具后自动结束。
-pub(super) fn open(tool: Tool, path: &str) -> Result<(), Error> {
-    match tool {
-        Tool::Weixin => host::open_terminal(
-            "微信开发者工具",
-            "wechat-cli",
-            &["open".into(), "--project".into(), path.into()],
-        )
-        .map_err(|e| setup::permission_tip(format!("请为 wechat-cli 选择微信开发者工具目录的 cli.bat（macOS 为 cli），或手动导入 {path}。{e}"))),
-        Tool::Alipay => host::open_terminal(
-            "支付宝开发者工具",
-            "alipay-cli",
-            &[
-                "--".into(),
-                "--windowMode".into(),
-                "lite".into(),
-                "--projectUri".into(),
-                path_uri(path),
-                "--volDriverChannelName".into(),
-                "HBuilderX".into(),
-                "--volDriverLaunchMode".into(),
-                "launchOnly".into(),
-            ],
-        )
-        .map_err(|e| setup::permission_tip(format!("请为 alipay-cli 选择支付宝小程序开发者工具的启动文件（macOS 选应用内 Contents/MacOS/小程序开发者工具），或手动导入 {path}。{e}"))),
+// 所有支付宝启动进程共用一个回收计时器，不占用编译日志订阅。
+pub(super) const ALIPAY_TIMER: &str = "uni-alipay-process";
+
+/// 使用工具授权的启动程序，路径作为独立参数，兼容中文和空格。
+pub(super) fn alipay_command(path: &str) -> host::Command {
+    host::Command::new("alipay-cli").args([
+        "--",
+        "--windowMode",
+        "lite",
+        "--projectUri",
+        &path_uri(path),
+        "--volDriverChannelName",
+        "HBuilderX",
+        "--volDriverLaunchMode",
+        "launchOnly",
+    ])
+}
+
+impl UniApp {
+    /// 微信 CLI 在终端显示启动结果。支付宝直接启动图形程序，保留运行窗口的编译日志。
+    pub(super) fn open_tool(
+        &mut self,
+        project: &Project,
+        tool: Tool,
+        path: &str,
+    ) -> Result<(), Error> {
+        match tool {
+            Tool::Weixin => host::open_terminal(
+                "微信开发者工具",
+                "wechat-cli",
+                &["open".into(), "--project".into(), path.into()],
+            )
+            .map_err(|e| setup::permission_tip(format!("请为 wechat-cli 选择微信开发者工具目录的 cli.bat（macOS 为 cli），或手动导入 {path}。{e}"))),
+            Tool::Alipay => {
+                // 已有工具实例时，转交工程的短进程会很快退出。先回收，避免连续运行耗尽宿主句柄。
+                self.poll_alipay();
+                let child = host::start(&alipay_command(path), Some(project))
+                    .map_err(|e| setup::permission_tip(format!("请为 alipay-cli 选择支付宝小程序开发者工具的启动文件（macOS 选应用内 Contents/MacOS/小程序开发者工具），或手动导入 {path}。{e}")))?;
+                let _ = child.close_stdin();
+                self.alipay_processes.push((child, path.into()));
+                let _ = host::schedule(ALIPAY_TIMER, 2_000);
+                Ok(())
+            }
+        }
+    }
+
+    /// 非阻塞检查启动结果。工具可能一直运行到用户关闭，不能等待它退出或跟随编译停止。
+    pub(super) fn poll_alipay(&mut self) {
+        self.alipay_processes.retain(|(child, path)| {
+            let reason = match child.poll(64 * 1024) {
+                Ok(chunk) => match chunk.status {
+                    None => return true,
+                    Some(0) => return false,
+                    Some(code) => format!("退出码 {code}"),
+                },
+                Err(error) => error.to_string(),
+            };
+            host::notify(
+                NotificationLevel::Warning,
+                "支付宝开发者工具进程异常",
+                &format!(
+                    "{reason}。请检查工具启动文件，或手动导入 {path}。编译日志见「运行」窗口。"
+                ),
+            );
+            false
+        });
+        // 工具常驻时降低轮询频率；全部退出后停止计时。
+        if !self.alipay_processes.is_empty() {
+            let _ = host::schedule(ALIPAY_TIMER, 15_000);
+        }
     }
 }
 
@@ -232,7 +277,8 @@ pub(super) fn unsubscribe() {
 }
 
 /// 只处理对应运行的成功行。编译失败后继续等待下一次保存。
-pub(super) fn handle(pending: &mut Vec<Pending>, event: &Event, project: &Project, root: &str) {
+pub(super) fn handle(plugin: &mut UniApp, event: &Event, project: &Project, root: &str) {
+    let pending = &mut plugin.devtools;
     let Event::Other { kind, data } = event else {
         return;
     };
@@ -285,7 +331,7 @@ pub(super) fn handle(pending: &mut Vec<Pending>, event: &Event, project: &Projec
                 .has_output(project, &request.dir)
                 .unwrap_or(false)
             {
-                let _ = open(request.tool, &path);
+                let _ = plugin.open_tool(project, request.tool, &path);
             } else {
                 let title = format!("{}产物目录不完整", request.tool.target_name());
                 host::notify(

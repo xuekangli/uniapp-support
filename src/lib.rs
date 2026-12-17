@@ -42,6 +42,8 @@ pub struct UniApp {
     script_managers: std::collections::HashMap<String, String>,
     // 等待编译结果的运行与工作区绑定，避免并行运行打开另一个项目的产物。
     devtools: Vec<devtools::Pending>,
+    // 宿主在释放句柄时会结束进程。支付宝图形程序的生命周期独立于编译监听。
+    alipay_processes: Vec<(host::Child, String)>,
 }
 
 /// 保留脚本和包管理器，以便生成配置与实际点击运行时使用同一种识别规则。
@@ -494,9 +496,13 @@ impl Plugin for UniApp {
         let root = project.as_ref().and_then(|p| p.root().ok());
         for event in events {
             if let Event::Timer(timer) = event {
-                devtools::expire(&mut self.devtools, timer);
+                if timer == devtools::ALIPAY_TIMER {
+                    self.poll_alipay();
+                } else {
+                    devtools::expire(&mut self.devtools, timer);
+                }
             } else if let (Some(project), Some(root)) = (&project, &root) {
-                devtools::handle(&mut self.devtools, event, project, root);
+                devtools::handle(self, event, project, root);
             }
         }
         if self.devtools.is_empty() {
@@ -636,7 +642,7 @@ impl Plugin for UniApp {
                     "打开支付宝开发者工具"
                 },
             )?;
-            devtools::open(tool, &format!("{root}/{found}"))?;
+            self.open_tool(&project, tool, &format!("{root}/{found}"))?;
             return Ok(None);
         }
         let detected = detector_id(&snap);
