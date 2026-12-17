@@ -3,11 +3,12 @@
     "runtimeTool": {
       "type": "string",
       "title": "要检查或配置的工具",
-      "description": "“检查微信运行环境”会检查当前工程、编译器、微信 CLI 和运行日志授权。若只勾选了权限，请点“选择程序文件…”在授权页绑定程序。微信开发者工具还需开启“设置 → 安全 → 服务端口”。",
+      "description": "选择工具后点“检查所选工具”或“绑定所选工具…”。检查通过会发送插件通知，缺少配置时会在按钮下方提示修复项；配置完整时不再重复提示。微信开发者工具需开启服务端口，支付宝首次使用需扫码登录。",
       "enum": [
         "auto",
         "hbuilderx-node",
         "wechat-cli",
+        "alipay-cli",
         "npm",
         "pnpm",
         "yarn"
@@ -24,6 +25,10 @@
         {
           "value": "wechat-cli",
           "label": "微信开发者工具"
+        },
+        {
+          "value": "alipay-cli",
+          "label": "支付宝开发者工具"
         },
         {
           "value": "npm",

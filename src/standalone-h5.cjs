@@ -10,6 +10,7 @@ const entry = path.join(compiler, vue3
   : 'bin/uniapp-cli.js')
 const build = target.startsWith('uni-build-')
 const platform = target.endsWith('-weixin') ? 'mp-weixin'
+  : target.endsWith('-alipay') ? 'mp-alipay'
   : target.endsWith('-android') ? 'app-plus' : 'h5'
 const input = layout === 'src' ? path.join(root, 'src') : root
 const output = path.join(root, 'unpackage/dist', build ? 'build' : 'dev', platform)

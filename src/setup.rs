@@ -13,6 +13,10 @@ fn tool_info(program: &str) -> (&str, &str) {
             "微信开发者工具",
             "Windows 选微信开发者工具安装目录的 cli.bat，macOS 选应用内 Contents/MacOS/cli。",
         ),
+        "alipay-cli" => (
+            "支付宝开发者工具",
+            "选择支付宝小程序开发者工具的启动文件，macOS 选应用内 Contents/MacOS/小程序开发者工具。",
+        ),
         "npm" => (
             "npm",
             "已有正确路径就直接勾选。手动配置时，Windows 选 Node.js 目录的 npm.cmd，其他系统选 npm。",
@@ -33,6 +37,17 @@ fn tool_info(program: &str) -> (&str, &str) {
 }
 
 impl UniApp {
+    /// 正常结果通过插件通知反馈，避免把成功检查计为命令错误；缺失配置才作为页内错误提示。
+    fn report(&self, title: &str, lines: Vec<String>, ok: bool) -> Result<Option<String>, Error> {
+        let body = lines.join("\n");
+        if ok {
+            host::notify(NotificationLevel::Info, title, &body);
+            Ok(None)
+        } else {
+            Err(Error::Invalid(body))
+        }
+    }
+
     /// 原生设置按钮读取本页刚保存的选择。“自动”只检查当前项目的主要工具。
     pub(super) fn runtime_page_action(
         &self,
@@ -40,14 +55,16 @@ impl UniApp {
         ctx: &Invocation,
     ) -> Result<Option<String>, Error> {
         let project = ctx.project().or_else(host::invoking_project);
-        if id == "wechat-report" {
+        if id == "wechat-report" || id == "alipay-report" {
+            let wechat = id == "wechat-report";
             let project = project
                 .as_ref()
                 .ok_or("请先打开并信任一个 uni-app 工程。")?;
             let layout = Layout::resolve(project, ctx, None)?;
-            // 编译和自动打开分别检查。即使缺少编译器，也一次列出微信相关的配置问题。
+            let target = if wechat { "uni-weixin" } else { "uni-alipay" };
+            // 编译和自动打开分别检查。即使缺少编译器，也一次列出对应工具的配置问题。
             let compile = layout
-                .command("uni-weixin", project)
+                .command(target, project)
                 .and_then(|(program, args)| {
                     if program == HX_NODE
                         && self.grants.iter().any(|g| g == "process:hbuilderx-node")
@@ -59,30 +76,65 @@ impl UniApp {
                     }
                 })
                 .unwrap_or_else(|err| err.to_string());
-            let mut lines = vec![format!("工程：{}", layout.root), compile];
+            let mut issues = Vec::new();
+            let mut ready = Vec::new();
+            if compile.starts_with('✓') {
+                if compile.contains("独立编译器") {
+                    ready.push("独立编译器可用".to_owned());
+                } else {
+                    ready.push(format!("{} 项目脚本与依赖可用", layout.manager));
+                }
+            } else {
+                issues.push(compile);
+            }
             if layout.cli
                 && !project.exists(&format!("{}node_modules", layout.dir))?
                 && !project.exists(&format!("{}.pnp.cjs", layout.dir))?
             {
-                lines.push(format!(
+                issues.push(format!(
                     "缺少依赖，请在工程目录执行 {} install。",
                     layout.manager
                 ));
             }
-            if let Some(issue) = self.wechat_cli_issue(project) {
-                lines.push(issue);
-            } else {
-                lines.push("✓ 微信开发者工具 CLI 可用。".into());
-            }
-            lines.push(
-                if self.grants.iter().any(|g| g == "run.output") {
-                    "✓ 已授权 run.output。"
+            if wechat {
+                if let Some(issue) = self.wechat_cli_issue(project) {
+                    issues.push(issue);
                 } else {
-                    "自动打开还需在插件权限页勾选 run.output。"
+                    ready.push("微信开发者工具 CLI 可用".to_owned());
                 }
-                .into(),
-            );
-            lines.push("请在微信开发者工具中确认「设置 → 安全 → 服务端口」已开启。".into());
+            } else if let Some(issue) = self.alipay_cli_issue() {
+                issues.push(issue);
+            } else {
+                ready.push("支付宝开发者工具已授权，启动尚未验证".to_owned());
+            }
+            if self.grants.iter().any(|g| g == "run.output") {
+                ready.push("自动打开日志已授权".to_owned());
+            } else {
+                issues.push("自动打开还需在插件权限页勾选 run.output。".to_owned());
+            }
+            let name = if wechat { "微信" } else { "支付宝" };
+            if issues.is_empty() {
+                let mut lines = vec![if wechat {
+                    format!("✓ 微信运行环境已就绪，可以直接运行。{}。", ready.join("、"))
+                } else {
+                    format!(
+                        "✓ 支付宝运行环境已配置，可以开始编译。{}。",
+                        ready.join("、")
+                    )
+                }];
+                if wechat {
+                    lines.push("请在微信开发者工具中确认「设置 → 安全 → 服务端口」已开启。".into());
+                }
+                return self.report(&format!("{name}运行环境检查通过"), lines, true);
+            }
+            let mut lines = vec![
+                format!("{name}运行环境需要处理："),
+                format!("工程：{}", layout.root),
+            ];
+            lines.extend(issues);
+            if wechat {
+                lines.push("请在微信开发者工具中确认「设置 → 安全 → 服务端口」已开启。".into());
+            }
             return Err(Error::Invalid(lines.join("\n")));
         }
         // 升级后沿用旧设置的用户自动切换到内置 Node。
@@ -94,7 +146,7 @@ impl UniApp {
         // 自动识别与 Node 检查共用一次选择，避免检查时重复询问或读取其他工程。
         let layout = if selected == "auto"
             || (selected == HX_NODE
-                && id == "runtime-report"
+                && matches!(id, "runtime-report" | "runtime-bind")
                 && self.grants.contains(&format!("process:{HX_NODE}")))
         {
             let project = project
@@ -114,24 +166,60 @@ impl UniApp {
         };
         if !matches!(
             program.as_str(),
-            HX_NODE | "wechat-cli" | "npm" | "pnpm" | "yarn"
+            HX_NODE | "wechat-cli" | "alipay-cli" | "npm" | "pnpm" | "yarn"
         ) {
             return Err(Error::Invalid(format!(
                 "无法识别工具 {program}。请从本页列表中选择工具。"
             )));
         }
         if id == "runtime-bind" {
-            let (_, help) = tool_info(&program);
+            let (name, help) = tool_info(&program);
             host::open_permissions()?;
-            // 若宿主没有切换焦点，仍将操作位置和文件名显示在原按钮旁。
+            let configured = if program == "wechat-cli" {
+                project
+                    .as_ref()
+                    .is_some_and(|p| self.wechat_cli_issue(p).is_none())
+            } else if program == "alipay-cli" {
+                self.alipay_cli_issue().is_none()
+            } else {
+                project.as_ref().is_some_and(|p| {
+                    self.check_tool(Some(p), &program, layout.as_ref())
+                        .map(|r| r.starts_with('✓'))
+                        .unwrap_or(false)
+                })
+            };
+            if configured {
+                let message = if program == "alipay-cli" {
+                    format!(
+                        "✓ {name} 已授权，启动尚未验证；无需重复绑定。如需确认程序文件，可在权限页 process:{program} 一行查看。"
+                    )
+                } else {
+                    format!("✓ {name} 已可用，无需重复绑定。")
+                };
+                return self.report("工具已经配置", vec![message], true);
+            }
             return Err(Error::Invalid(format!(
-                "在“插件 → 已安装 → Uniapp Support”的 process:{program} 一行点“选择可执行文件…”。{help}"
+                "需要绑定：{name} 尚未配置程序文件。\n在“插件 → 已安装 → Uniapp Support”的 process:{program} 一行点“选择可执行文件…”。{help}"
             )));
         }
-        let report = self.check_tool(project.as_ref(), &program, layout.as_ref())?;
-        // 0.1.58 PageAction 丢弃成功返回值，只把校验消息放在按钮下。使用非故障校验
-        // 消息承载这个页面专用的报告，避免反复查看报告计入插件故障数。
-        Err(Error::Invalid(report))
+        let report = match self.check_tool(project.as_ref(), &program, layout.as_ref()) {
+            Ok(report) => report,
+            Err(err) => return Err(Error::Invalid(err.to_string())),
+        };
+        if report.starts_with('✓') {
+            self.report("工具检查通过", vec![report], true)
+        } else {
+            Err(Error::Invalid(report))
+        }
+    }
+
+    /// 支付宝工具没有可查询版本的 CLI，授权后由启动失败信息提示重新绑定文件。
+    pub(super) fn alipay_cli_issue(&self) -> Option<String> {
+        if self.grants.iter().any(|g| g == "process:alipay-cli") {
+            return None;
+        }
+        let (_, help) = tool_info("alipay-cli");
+        Some(format!("请授权 process:alipay-cli 并绑定程序。{help}"))
     }
 
     /// 勾选权限后仍可能没有绑定文件。验证微信特有的项目选项，不打开项目或改动端口。
@@ -170,8 +258,13 @@ impl UniApp {
         let (name, help) = tool_info(program);
         if program == "wechat-cli" {
             let project = project.ok_or("请先打开并信任一个项目。")?;
-            return Ok(self.wechat_cli_issue(project).unwrap_or_else(|| {
-                "✓ 微信开发者工具 CLI 可以使用。自动打开还需 run.output 和微信服务端口。".into()
+            return Ok(self
+                .wechat_cli_issue(project)
+                .unwrap_or_else(|| "✓ 微信开发者工具 CLI 可以使用。".into()));
+        }
+        if program == "alipay-cli" {
+            return Ok(self.alipay_cli_issue().unwrap_or_else(|| {
+                "✓ 已授权 process:alipay-cli，启动尚未验证（首次编译后会尝试打开支付宝开发者工具）。".into()
             }));
         }
         if self.grants.contains(&format!("process:{program}")) {
@@ -313,6 +406,7 @@ impl Views for UniApp {
                 programs.push(HX_NODE);
             }
             programs.push("wechat-cli");
+            programs.push("alipay-cli");
             if request["op"] == "load" {
                 let tools: Vec<_> = programs
                     .iter()

@@ -1,7 +1,7 @@
 id = "lixuekang.uniapp"
 name = "Uniapp Support"
 icon = "icon.svg"
-version = "0.2.1"
+version = "0.3.0"
 change-notes-file = "CHANGELOG.md"
 description = "在 OpenIDEA 中运行和本地构建 uni-app，跳转到 Vue 声明、组件和页面，并插入 Vue 代码片段。"
 authors = ["lixuekang"]
@@ -12,16 +12,17 @@ wasm = "dist/plugin.wasm"
 
 [capabilities]
 required = ["project.read"]
-optional = ["process:hbuilderx-node", "run.output", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli"]
+optional = ["process:hbuilderx-node", "run.output", "process:npm", "process:pnpm", "process:yarn", "process:wechat-cli", "process:alipay-cli"]
 
 [capabilities.reasons]
 "project.read" = "识别工程，读取运行脚本、组件与本地模块，定位声明和页面源码。"
-"process:hbuilderx-node" = "使用 HBuilderX 内置的 plugins/node/node.exe（macOS 为 node）独立编译 H5、微信和 Android。运行 Android 时还使用同一安装的 ADB 和标准基座同步资源。"
-"run.output" = "自动打开微信开发者工具时使用。仅在等待微信小程序首次编译完成时订阅运行日志，匹配对应运行的成功提示，不保存或上传日志。"
+"process:hbuilderx-node" = "使用 HBuilderX 内置的 plugins/node/node.exe（macOS 为 node）独立编译 H5、微信、支付宝和 Android。运行 Android 时还使用同一安装的 ADB 和标准基座同步资源。"
+"run.output" = "自动打开微信或支付宝开发者工具时使用。仅在等待小程序首次编译完成时订阅运行日志，匹配对应运行的成功提示，不保存或上传日志。"
 "process:npm" = "使用 npm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 Node.js 目录中的 npm.cmd。"
 "process:pnpm" = "使用 pnpm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 pnpm.cmd。"
 "process:yarn" = "使用 Yarn 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 yarn.cmd。"
 "process:wechat-cli" = "首次编译成功后自动打开微信小程序，或从工具菜单打开。Windows 选微信开发者工具目录里的 cli.bat，手动导入产物可以跳过。"
+"process:alipay-cli" = "首次编译成功后自动打开支付宝小程序，或从工具菜单打开。绑定支付宝小程序开发者工具的启动文件，手动导入产物可以跳过。"
 
 [contributes.settings]
 title = "Uniapp Support"
@@ -32,7 +33,7 @@ title = "运行环境"
 schema = "settings/runtime.json"
 
 [[contributes.settings.pages.actions]]
-title = "检查工具"
+title = "检查所选工具"
 command = "runtime-report"
 
 [[contributes.settings.pages.actions]]
@@ -40,7 +41,11 @@ title = "检查微信运行环境"
 command = "wechat-report"
 
 [[contributes.settings.pages.actions]]
-title = "选择程序文件…"
+title = "检查支付宝运行环境"
+command = "alipay-report"
+
+[[contributes.settings.pages.actions]]
+title = "绑定所选工具…"
 command = "runtime-bind"
 
 [[contributes.settings.pages]]
@@ -107,6 +112,12 @@ files = ["pages.json"]
 command = "hbuilderx-node"
 
 [[contributes.runDetectors]]
+id = "uni-alipay"
+name = "Uniapp Support · 运行支付宝小程序"
+files = ["pages.json"]
+command = "hbuilderx-node"
+
+[[contributes.runDetectors]]
 id = "uni-android"
 name = "Uniapp Support · 运行 Android"
 files = ["pages.json", "src/pages.json"]
@@ -121,6 +132,12 @@ command = "hbuilderx-node"
 [[contributes.runDetectors]]
 id = "uni-build-weixin"
 name = "Uniapp Support · 构建微信小程序代码"
+files = ["pages.json"]
+command = "hbuilderx-node"
+
+[[contributes.runDetectors]]
+id = "uni-build-alipay"
+name = "Uniapp Support · 构建支付宝小程序代码"
 files = ["pages.json"]
 command = "hbuilderx-node"
 
@@ -143,6 +160,19 @@ title = "Uniapp Support：新建微信小程序运行配置…"
 menu = "tools"
 command = "create-wechat"
 
+[[contributes.commands]]
+id = "alipay-report"
+title = "Uniapp Support：检查支付宝运行环境"
+when = "false"
+
+[[contributes.commands]]
+id = "create-alipay"
+title = "Uniapp Support：新建支付宝小程序运行配置…"
+
+[[contributes.menus]]
+menu = "tools"
+command = "create-alipay"
+
 # 新安装时即使当前窗口尚未列出运行配置，也可以从工具菜单直接启动。
 [[contributes.commands]]
 id = "run-h5"
@@ -159,7 +189,7 @@ id = "target"
 label = "Uniapp Support"
 icon = "icon.svg"
 web = "web/run.html"
-height = 188
+height = 224
 matchConfigPrefix = "uni-"
 prepareCommand = "prepare"
 
@@ -175,6 +205,14 @@ title = "Uniapp Support：在微信开发者工具打开开发产物"
 [[contributes.menus]]
 menu = "tools"
 command = "wechat"
+
+[[contributes.commands]]
+id = "alipay"
+title = "Uniapp Support：在支付宝开发者工具打开开发产物"
+
+[[contributes.menus]]
+menu = "tools"
+command = "alipay"
 
 [[contributes.providers]]
 kinds = ["document-links"]
