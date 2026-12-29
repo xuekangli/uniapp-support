@@ -1,7 +1,7 @@
 id = "lixuekang.uniapp"
 name = "Uniapp Support"
 icon = "icon.svg"
-version = "0.2.3"
+version = "0.2.4"
 change-notes-file = "CHANGELOG.md"
 description = "在 OpenIDEA 中运行和构建 uni-app 项目，支持 H5、微信小程序、支付宝小程序和 Android，提供 Vue 声明、组件和页面跳转及代码片段。"
 authors = ["lixuekang"]
@@ -16,7 +16,7 @@ optional = ["process:hbuilderx-node", "run.output", "process:npm", "process:pnpm
 
 [capabilities.reasons]
 "project.read" = "识别工程，读取运行脚本、组件与本地模块，定位声明和页面源码。"
-"process:hbuilderx-node" = "使用 HBuilderX 内置的 plugins/node/node.exe（macOS 为 node）独立编译 H5、微信、支付宝和 Android。运行 Android 时还使用同一安装的 ADB 和标准基座同步资源。"
+"process:hbuilderx-node" = "使用 HBuilderX 内置的 plugins/node/node.exe（macOS 为 node）独立编译 H5、微信、支付宝和 Android。运行 Android 时还使用同一安装的 ADB，读取所选基座 APK，通过标准或自定义调试基座同步资源。"
 "run.output" = "自动打开微信或支付宝开发者工具时使用。仅在等待小程序首次编译完成时订阅运行日志，匹配对应运行的成功提示，不保存或上传日志。"
 "process:npm" = "使用 npm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 Node.js 目录中的 npm.cmd。"
 "process:pnpm" = "使用 pnpm 的 CLI 工程勾选此项。已有路径可直接使用，需要手动选择时，Windows 选 pnpm.cmd。"

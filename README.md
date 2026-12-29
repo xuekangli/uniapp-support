@@ -4,7 +4,7 @@
 
 Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构建支持。支持 HBuilderX 工程以及 Vue 2、Vue 3 的 uni-app CLI 工程，可运行 H5、微信小程序、支付宝小程序和 Android。
 
-**0.2.3 更新**　在「运行 Android」中刷新、选择并保存手机或模拟器，修复 ADB 刚启动时漏掉设备的问题。运行配置页适配 IDE 主题，按目标显示提示。[查看更新说明](./CHANGELOG.md)
+**0.2.4 更新**　「运行 Android」支持标准和自定义调试基座，可自动查找工程 APK 或手动选择文件。插件会解析包名、核对设备上的基座，并在安装前询问。[查看更新说明](./CHANGELOG.md)
 
 兼容基准为 OpenIDEA 0.1.58（插件 API 1.21），主要验证环境为 Windows。插件 ID 为 `lixuekang.uniapp`。
 
@@ -74,7 +74,7 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | 运行 H5 | 用 HBuilderX 内置 Node 启动 Vue 2 / Vue 3 开发服务，可关闭 HBuilderX | 项目的 `dev:h5` |
 | 运行微信小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-weixin`，同样支持自动打开 |
 | 运行支付宝小程序 | 内置 Node 监听编译，首次成功后可自动打开 | 项目的 `dev:mp-alipay`，同样支持自动打开 |
-| 运行 Android | 内置 Node 监听编译，连接设备后同步到标准基座 | 同样使用内置 Node，从工程源码目录编译 |
+| 运行 Android | 内置 Node 监听编译，连接设备后同步到标准或自定义调试基座 | 同样使用内置 Node，从工程源码目录编译 |
 | 构建 Web 静态文件 | `unpackage/dist/build/h5/` | `build:h5` |
 | 构建微信小程序代码 | `unpackage/dist/build/mp-weixin/` | `build:mp-weixin` |
 | 构建支付宝小程序代码 | `unpackage/dist/build/mp-alipay/` | `build:mp-alipay` |
@@ -84,7 +84,15 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 
 **Android** 的开发资源位于 `unpackage/dist/dev/app-plus/`。打开「编辑运行配置 → 运行 Android」，在「目标设备」中选择手机或模拟器后保存。设备列表可手动刷新。当前配置优先于高级设置中的默认序列号。选择「每次运行时选择」会在启动时询问，即使仅有一台设备。没有配置默认序列号时也会询问。
 
-启动前会重新扫描，已指定设备断开时请重新选择。未指定设备且没有可用设备时仍可监听编译，连接后请重新运行。缺少标准基座时会先询问是否安装，跳过安装后仅编译。运行窗口会显示目标序列号或仅编译提示。同步使用 HBuilderX 安装内的 ADB 和标准基座运行模块。**构建 Android 本地资源** 不扫描设备，生成 APK 还需原生打包或云打包。
+### 选择 Android 调试基座
+
+1. 在 **编辑运行配置 → 运行 Android → 运行基座** 中选择 **标准调试基座** 或 **自定义调试基座**。已有配置默认使用标准基座。选择会随当前运行配置保存。
+2. 自定义基座需要预先生成支持调试的 uni-app APK。普通工程优先查找 `unpackage/debug/android_debug.apk`，CLI 工程优先查找 `dist/debug/android_debug.apk`。首选路径不存在时会检查另一处。多项目时根据当前工作目录定位工程。
+3. 使用 **选择文件…** 可指定其他路径。点击 **自动查找** 可取消路径指定。请核对显示的应用包名，悬停可查看基座 AppID。仅选择可信 APK。手选路径会保存在运行配置中，共享项目配置时请留意本机路径。
+4. 运行前重新扫描设备并读取基座。设备上已安装同一 APK 时直接复用。缺少基座、同包名应用与所选文件不一致或无法核实文件时会询问是否安装。覆盖安装可能影响现有应用，插件不会主动卸载。跳过安装时只监听编译。
+5. 首次编译成功后，插件通过 HBuilderX 自带的 ADB 和真机运行模块启动所选基座。保存源码后自动重新同步资源，基座返回的日志显示在运行窗口。修改原生插件后请重新制作自定义基座，再运行。
+
+已指定的设备断开时请重新选择。未指定设备且没有可用设备时仍可监听编译，连接后请重新运行。**构建 Android 本地资源** 不扫描设备或读取基座，生成 APK 还需原生打包或云打包。
 
 ## 编辑支持
 
@@ -109,13 +117,14 @@ Uniapp Support 为 OpenIDEA 提供 uni-app 项目的开发、运行和本地构�
 | CLI 提示缺少依赖或运行脚本 | 缺依赖时在含 `package.json` 的目录执行 `npm install`、`pnpm install` 或 `yarn install`。缺脚本时，对照上表检查 `package.json` 的 `scripts` 是否包含该目标。 |
 | 微信能编译，但开发者工具没有打开 | 核对 `run.output` 和 `process:wechat-cli` 授权、服务端口、登录状态及终端提示。也可直接导入开发产物目录。 |
 | Android 找不到设备 | 确认模拟器已启动或手机已允许 USB 调试，在「运行 Android」中点「刷新」。若已固定设备，请检查当前配置和高级设置中的默认序列号。 |
+| 自定义基座检查失败 | 确认选择了包含调试入口的自定义基座 APK，并在生成后刷新。手选路径失效时请重新选择，或点「自动查找」。APK 读取需 HBuilderX 的 Vue 3 编译器、安全打包或 UTS 扩展之一提供 `adm-zip`。 |
 
 ## 插件权限
 
 | 权限 | 用途及 Windows 配置 |
 | --- | --- |
 | `project.read` | 识别项目、读取脚本与清单，查找页面、组件及符号声明，识别 uni API 的使用位置。 |
-| `process:hbuilderx-node` | 使用内置 Node 运行 Vue 2 / Vue 3 编译器和 Sass 扩展。运行 Android 时还会使用同一安装的 ADB 和真机模块检查设备、同步资源及启动标准基座。 |
+| `process:hbuilderx-node` | 使用内置 Node 运行 Vue 2 / Vue 3 编译器和 Sass 扩展。运行 Android 时还会使用同一安装的 ADB 和真机模块检查设备、读取自定义 APK 信息、同步资源并启动所选基座。 |
 | `run.output` | 可选。宿主提供受信任工程的运行和调试输出。插件仅在等待微信首次编译时订阅，按工作区及运行编号识别完成提示，成功、退出或超时后取消订阅，不写入磁盘或上传。 |
 | `process:npm`、`process:pnpm`、`process:yarn` | 按工程的 `packageManager` 或锁文件调用已有脚本；只需授权实际使用的工具。Windows 可选择对应的 `.cmd`。先在工程根目录安装项目依赖。 |
 | `process:wechat-cli` | 首次编译后自动打开或使用工具菜单打开微信工程，Windows 绑定微信开发者工具目录的 `cli.bat`。 |
@@ -132,8 +141,8 @@ rustup target add wasm32-wasip2
 cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.58 ide-host --bin openidea-plugin
 cargo test --locked
 openidea-plugin build
-openidea-plugin pack . --out dist/lixuekang.uniapp-0.2.3.oiplugin
-openidea-plugin check dist/lixuekang.uniapp-0.2.3.oiplugin
+openidea-plugin pack . --out dist/lixuekang.uniapp-0.2.4.oiplugin
+openidea-plugin check dist/lixuekang.uniapp-0.2.4.oiplugin
 ```
 
 需要更新悬停资料时，可在插件仓库执行 `npm install --prefix .local/api-metadata --ignore-scripts --legacy-peer-deps typescript@5.9.3 @dcloudio/types@3.4.32`，再执行 `node scripts/generate-api-docs.cjs`。生成的索引随源码提交，正常构建和使用插件都无需执行此步骤。
@@ -151,7 +160,7 @@ $keyPath = "$env:USERPROFILE/.openidea-signing/lixuekang-openidea.key"
 New-Item -ItemType Directory -Force (Split-Path $keyPath) | Out-Null
 if (!(Test-Path -LiteralPath $keyPath)) { openidea-plugin keygen $keyPath }
 New-Item -ItemType Directory -Force release | Out-Null
-$package = "release/lixuekang.uniapp-0.2.3.oiplugin"
+$package = "release/lixuekang.uniapp-0.2.4.oiplugin"
 openidea-plugin build
 if ($LASTEXITCODE -ne 0) { throw "插件构建失败" }
 openidea-plugin pack . --publisher lixuekang --key $keyPath --out $package
@@ -162,7 +171,7 @@ $hash = (Get-FileHash $package -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path $package -Leaf)" | Set-Content "$package.sha256" -Encoding ascii
 ```
 
-把签名包和对应的 SHA-256 附到 GitHub 的 `v0.2.3` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
+把签名包和对应的 SHA-256 附到 GitHub 的 `v0.2.4` Release。向社区注册表提交 PR：首次添加 `publishers/lixuekang.toml`（公钥与实际 GitHub 账号），并添加 `plugins/lixuekang.uniapp.toml`（源码仓库、版本、签名包下载地址及其 SHA-256）。每次签名、改包都需要重新计算摘要。[市场收录格式与示例](https://github.com/l0ng-ai/openidea-plugins#publishing-a-plugin) · [OpenIDEA 0.1.58 插件规范](https://github.com/l0ng-ai/openidea/blob/v0.1.58/plugins/README.md)
 
 ## 许可证
 

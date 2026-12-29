@@ -1,7 +1,7 @@
 // 每个参数都由 OpenIDEA 独立传入。只从获准的内置 Node 所在安装目录加载编译器。
 const fs = require('node:fs')
 const path = require('node:path')
-const [version, root, target = 'uni-web', layout = 'root', device, install] = process.argv.slice(1)
+const [version, root, target = 'uni-web', layout = 'root', device, install, custom] = process.argv.slice(1)
 const plugins = path.resolve(path.dirname(process.execPath), '..')
 const vue3 = version === '3'
 const compiler = path.join(plugins, vue3 ? 'uniapp-cli-vite' : 'uniapp-cli')
@@ -45,7 +45,7 @@ if (target === 'uni-alipay') {
 if (target === 'uni-android') {
   if (device) {
     console.log('[Android] 目标设备 ' + device)
-    watchAndroid(device, install === 'install')
+    watchAndroid(device, install === 'install', custom && JSON.parse(custom))
   } else {
     console.log('[Android] 仅监听编译，未同步到设备。连接设备并确认基座后请重新运行。')
   }

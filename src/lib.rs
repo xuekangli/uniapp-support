@@ -419,12 +419,30 @@ impl RunConfigurations for UniApp {
 }
 
 /// 配置页和启动前使用相同的 ADB。每次启动都重新扫描，防止已保存的设备断开后误投其他设备。
-fn scan_android(project: &Project) -> Result<Value, Error> {
-    let scan = project.run_process(
-        HX_NODE,
-        &["-e".into(), include_str!("android-devices.cjs").into()],
-        None,
-    )?;
+fn scan_android(
+    project: &Project,
+    layout: Option<&Layout>,
+    params: &Value,
+) -> Result<Value, Error> {
+    // OpenIDEA 的 process.run 单参数限制为 4096 字节，扫描脚本走 Node 标准输入。
+    let mut args = vec!["-".to_owned()];
+    let script = concat!(
+        include_str!("android-devices.cjs"),
+        include_str!("android-base.cjs")
+    );
+    let custom = params["androidBase"] == "custom";
+    if custom {
+        let layout = layout.ok_or("请选择自定义基座对应的工程。")?;
+        // 不信任配置中缓存的包名。始终重新读取 APK，文件路径仅通过独立参数传入。
+        args.extend([
+            layout.root.clone(),
+            if layout.cli { "cli" } else { "root" }.into(),
+        ]);
+        if let Some(apk) = params["androidApk"].as_str().filter(|s| !s.is_empty()) {
+            args.push(apk.into());
+        }
+    }
+    let scan = project.run_process(HX_NODE, &args, Some(script))?;
     if scan.status != Some(0) {
         return Err(format!("Android 设备检查失败：{}", scan.stderr.trim()).into());
     }
@@ -432,6 +450,10 @@ fn scan_android(project: &Project) -> Result<Value, Error> {
         .map_err(|_| Error::Invalid("无法解析 Android 设备列表。".into()))?;
     if !data["devices"].is_array() {
         return Err("ADB 返回了无效设备列表。".into());
+    }
+    if custom && !data["custom"].is_object() {
+        let reason = data["error"].as_str().unwrap_or("未读取到 APK 信息。");
+        return Err(format!("自定义基座检查失败：{reason}").into());
     }
     data["preferred"] = json!(
         host::setting_string("androidDevice")
@@ -485,24 +507,35 @@ fn android_device(data: &Value, selected: Option<&str>) -> Result<Option<(String
             _ => host::pick("选择 Android 设备", &items)?.ok_or(Error::Cancelled)?,
         }
     };
-    let install = devices
+    let device = devices
         .iter()
-        .any(|d| d["udid"] == serial && d["installed"] == false);
-    if install
-        && (data["base"] != true
-            || !host::confirm(
-                "安装 Android 标准运行基座",
-                &format!(
-                    "设备 {serial} 尚未安装标准基座。是否安装 HBuilderX 自带的 android_base.apk？跳过后仅监听编译。"
-                ),
-            )?)
-    {
-        host::notify(
-            NotificationLevel::Info,
-            "Android 仅监听编译",
-            "没有安装标准基座，产物保存在 unpackage/dist/dev/app-plus。",
-        );
-        return Ok(None);
+        .find(|d| d["udid"] == serial)
+        .ok_or("所选设备已断开。")?;
+    let install = device["installed"] == false || device["update"] == true;
+    if install {
+        let message = if let Some(apk) = data["custom"]["apk"].as_str() {
+            let package = data["custom"]["packageName"]
+                .as_str()
+                .ok_or("无法获取自定义基座包名。")?;
+            let action = if device["update"] == true {
+                "同包名应用与所选 APK 不一致或无法核实。是否覆盖安装自定义基座"
+            } else {
+                "是否安装自定义基座"
+            };
+            format!("设备 {serial}：{action} {package}？\n{apk}\n跳过后仅监听编译。")
+        } else {
+            format!(
+                "设备 {serial} 尚未安装标准基座。是否安装 HBuilderX 自带的 android_base.apk？跳过后仅监听编译。"
+            )
+        };
+        if data["base"] != true || !host::confirm("安装 Android 运行基座", &message)? {
+            host::notify(
+                NotificationLevel::Info,
+                "Android 仅监听编译",
+                "未安装本次选择的基座，产物保存在 unpackage/dist/dev/app-plus。",
+            );
+            return Ok(None);
+        }
     }
     Ok(Some((serial, install)))
 }
@@ -723,14 +756,17 @@ impl Plugin for UniApp {
             setup::check_compiler(&project, &args)
                 .map_err(|error| setup::permission_tip(error.to_string()))?;
             if target == "uni-android" {
-                let scan = scan_android(&project)?;
+                let scan = scan_android(&project, Some(&layout), &snap["params"])?;
                 let selected = snap["params"]["androidDevice"].as_str();
                 if let Some((serial, install)) = android_device(&scan, selected)? {
                     // 设备参数独立传递，脚本始终来自签名包，绝不拼接项目输入。
                     args[1].push_str(include_str!("android-sync.cjs"));
                     args.push(serial);
-                    if install {
-                        args.push("install".into());
+                    if install || scan["custom"].is_object() {
+                        args.push(if install { "install" } else { "reuse" }.into());
+                    }
+                    if scan["custom"].is_object() {
+                        args.push(scan["custom"].to_string());
                     }
                 }
             }

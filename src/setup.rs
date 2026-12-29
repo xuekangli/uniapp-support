@@ -389,13 +389,33 @@ impl Views for UniApp {
                 .project()
                 .or_else(host::invoking_project)
                 .ok_or("请先打开 uni-app 项目。")?;
-            // 设备列表属于本机，不依赖当前编辑器或工作目录，也不触发安装和运行。
+            // 使用宿主的原生文件选择器，只把路径传回配置页，取消时保留原选择。
             if view == "target" {
+                if request["op"] == "choose-apk" {
+                    let dialog = openidea_plugin::FileDialog {
+                        filters: vec![openidea_plugin::FileFilter {
+                            name: "Android 调试基座".into(),
+                            extensions: vec!["apk".into()],
+                        }],
+                        ..Default::default()
+                    };
+                    return Ok(json!({"apk":host::pick_file("选择自定义基座 APK", &dialog)?}));
+                }
                 if request["op"] != "android-devices" {
                     return Err(Error::Invalid("未知的运行配置操作".into()));
                 }
                 self.require_tool(HX_NODE, "读取 Android 设备")?;
-                return crate::scan_android(&project);
+                // 仅自定义基座依赖工程路径，和实际启动使用相同的工作目录解析规则。
+                let layout = if request["androidBase"] == "custom" {
+                    Some(Layout::resolve(
+                        &project,
+                        ctx,
+                        Some(request["cwd"].as_str().unwrap_or("")),
+                    )?)
+                } else {
+                    None
+                };
+                return crate::scan_android(&project, layout.as_ref(), &request);
             }
             // 面板首次加载时选工程，后续操作沿用这次选择，避免焦点变化导致检查其他工程。
             let layout = Layout::resolve(&project, ctx, request["cwd"].as_str())?;

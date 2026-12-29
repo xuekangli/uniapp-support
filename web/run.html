@@ -15,7 +15,7 @@ label { color: var(--openidea-fg); }
   width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0;
   transform: rotate(45deg); pointer-events: none;
 }
-select, button {
+select, button, input {
   height: 30px; border: 1px solid var(--openidea-border); border-radius: 4px;
   color: inherit; font: inherit; background: var(--openidea-bg-input, var(--openidea-bg)); cursor: pointer;
 }
@@ -26,7 +26,13 @@ button:hover:enabled { background: var(--openidea-bg-hover); }
 select:hover:enabled, button:hover:enabled { border-color: var(--openidea-fg-muted); }
 :focus-visible { outline: 2px solid var(--openidea-focus-ring, var(--openidea-accent)); outline-offset: 0; }
 :disabled { opacity: .65; cursor: wait; }
-#android { margin-top: 10px; }
+#android .row { margin-top: 10px; }
+#custom[hidden] { display: none; }
+input { width: 100%; min-width: 0; padding: 0 9px; text-overflow: ellipsis; cursor: text; }
+button { white-space: nowrap; }
+button[hidden] { display: none; }
+#package { font-family: var(--openidea-font-mono, monospace); user-select: all; overflow-wrap: anywhere; }
+#reset { padding: 0 8px; color: var(--openidea-link, var(--openidea-fg)); }
 p { margin: 7px 0 0 var(--label); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; color: color-mix(in srgb, var(--openidea-fg) 58%, var(--openidea-fg-muted)); }
 code { font-family: var(--openidea-font-mono, monospace); }
 #status { display: flex; align-items: baseline; gap: 7px; }
@@ -67,6 +73,29 @@ code { font-family: var(--openidea-font-mono, monospace); }
         </button>
       </div>
     </div>
+    <div class="row">
+      <label for="base">运行基座</label>
+      <div class="choice">
+        <select id="base">
+          <option value="standard">标准调试基座</option>
+          <option value="custom">自定义调试基座</option>
+        </select>
+      </div>
+    </div>
+    <div id="custom" hidden>
+      <div class="row">
+        <label for="apk">基座 APK</label>
+        <div class="control">
+          <input id="apk" readonly placeholder="自动查找项目中的 android_debug.apk">
+          <button id="choose" type="button">选择文件…</button>
+          <button id="reset" type="button" hidden title="清除指定路径，自动查找项目中的基座">自动查找</button>
+        </div>
+      </div>
+      <div class="row">
+        <label for="package">应用包名</label>
+        <output id="package">等待解析</output>
+      </div>
+    </div>
     <p id="status" role="status"></p>
   </section>
   <p id="build" hidden>仅生成 Android 本地打包资源，无需连接设备。</p>
@@ -82,10 +111,29 @@ const android = document.getElementById("android");
 const device = document.getElementById("device");
 const refresh = document.getElementById("refresh");
 const info = document.getElementById("status");
-let selected, scan, pending, timer;
+const base = document.getElementById("base");
+const custom = document.getElementById("custom");
+const apk = document.getElementById("apk");
+const choose = document.getElementById("choose");
+const reset = document.getElementById("reset");
+const packageLabel = document.getElementById("package");
+let selected, scan, pending, timer, cwd, manual, picker;
+
+// 自动查找的路径只用于展示，不写回配置，以便项目迁移后重新定位。
+function renderBase() {
+  custom.hidden = base.value !== "custom";
+  if (custom.hidden) return;
+  const parsed = pending ? null : scan?.custom;
+  apk.value = manual || parsed?.apk.split(/[\\/]/).slice(-3).join("/") || "";
+  apk.title = manual || parsed?.apk || apk.placeholder;
+  reset.hidden = !manual;
+  packageLabel.textContent = pending ? "正在解析…" : parsed?.packageName || "未识别";
+  packageLabel.title = parsed ? "AppID · " + parsed.appid : "";
+}
 
 // 保留断开的设备以及全局偏好，刷新列表本身不会改写用户的配置。
 function renderDevices() {
+  renderBase();
   const { devices = [], preferred, error, message } = scan || {};
   const options = [new Option("每次运行时选择", "-pick")];
   if (preferred || message) options.unshift(new Option(preferred ? "默认设备 · " + preferred : "使用高级设置", ""));
@@ -108,13 +156,17 @@ function renderDevices() {
   else if (serial && !current) info.textContent = "指定设备未连接，请连接后刷新或重新选择。";
   else if (!devices.length) info.textContent = "未找到设备。请启动模拟器或允许 USB 调试，然后刷新。";
   else if (!current) info.textContent = "已连接 " + devices.length + " 台设备，启动时请选择运行设备。";
-  else info.textContent = current.installed ? "设备已连接，标准基座已安装。" :
-    scan.base ? "设备已连接，首次运行时将询问是否安装标准基座。" : "缺少标准基座，请检查 HBuilderX 真机运行扩展。";
+  else if (current.update) info.textContent = "同包名应用与 APK 不一致或无法核实，运行时将询问是否覆盖安装。";
+  else if (current.installed) info.textContent = custom.hidden ? "设备已连接，标准基座已安装。" : "设备已连接，可直接使用已安装的自定义基座。";
+  else if (scan.base) info.textContent = "设备已连接，首次运行时将询问是否安装所选基座。";
+  else info.textContent = "缺少标准基座，请检查 HBuilderX 真机运行扩展。";
+  if (current?.update && !pending) info.dataset.state = "warning";
 }
 
 // 多个编辑器可能同时收到视图消息，仅接收当前页面最后一次扫描的结果。
 function scanDevices() {
   clearTimeout(timer);
+  scan = null;
   pending = crypto.getRandomValues(new Uint32Array(3)).join("-");
   renderDevices();
   timer = setTimeout(() => {
@@ -122,11 +174,19 @@ function scanDevices() {
     scan = { message: "设备扫描超时，请检查运行环境后刷新。" };
     renderDevices();
   }, 15000);
-  openidea.postMessage(JSON.stringify({ op: "android-devices", seq: pending }));
+  openidea.postMessage(JSON.stringify({ op: "android-devices", seq: pending, cwd, androidBase: base.value, androidApk: manual }));
 }
 
 openidea.onMessage(raw => {
   const reply = JSON.parse(raw);
+  // 系统对话框允许长时间选择，取消或切换配置后不覆盖原有路径。
+  if (picker && reply.seq === picker) {
+    picker = null;
+    choose.disabled = false;
+    if (reply.message) info.textContent = reply.message;
+    else if (reply.apk && !android.hidden && !custom.hidden) saveBase(reply.apk);
+    return;
+  }
   if (!pending || reply.seq !== pending) return;
   clearTimeout(timer);
   pending = null;
@@ -135,7 +195,7 @@ openidea.onMessage(raw => {
 });
 
 // 仅进入 Android 运行目标时扫描，编辑工作目录或刷新表单时复用现有列表。
-function updateHints() {
+function updateHints(rescan = false) {
   document.getElementById("obsolete").hidden = field.selectedIndex >= 0;
   document.getElementById("wechat").hidden = field.value !== "uni-weixin";
   document.getElementById("alipay").hidden = field.value !== "uni-alipay";
@@ -143,7 +203,7 @@ function updateHints() {
   const entering = android.hidden;
   android.hidden = field.value !== "uni-android";
   if (!android.hidden) {
-    if (entering) scanDevices();
+    if (entering || rescan) scanDevices();
     else renderDevices();
   }
 }
@@ -153,7 +213,17 @@ function show(config) {
   const detected = config.id?.split(":").pop()?.replace(/-script$/, "");
   field.value = config.params?.uniTarget || (detected?.startsWith("uni-") ? detected : "uni-web");
   selected = config.params?.androidDevice || "";
-  updateHints();
+  const next = config.params?.androidBase === "custom" ? "custom" : "standard";
+  const path = config.params?.androidApk || "";
+  const rescan = base.value !== next || (next === "custom" && (manual !== path || cwd !== config.cwd));
+  base.value = next;
+  cwd = config.cwd;
+  manual = path;
+  if (rescan || field.value !== "uni-android") {
+    picker = null;
+    choose.disabled = false;
+  }
+  updateHints(rescan);
 }
 
 // 宿主按字段合并 params，切换目标不覆盖设备或其他自定义参数。
@@ -166,6 +236,19 @@ device.onchange = () => {
   renderDevices();
   // 自动检测项保存为用户配置后 ID 可能变化，同步保存平台以免回退到 H5。
   form.patch({ params: { uniTarget: field.value, androidDevice: selected || null } });
+};
+// 切换到标准基座时保留手选路径，但标准基座的运行不会读取该 APK。
+function saveBase(path) {
+  manual = path;
+  form.patch({ params: { uniTarget: field.value, androidBase: base.value, androidApk: manual || null } });
+  scanDevices();
+}
+base.onchange = () => saveBase(manual);
+reset.onclick = () => saveBase("");
+choose.onclick = () => {
+  picker = crypto.getRandomValues(new Uint32Array(3)).join("-");
+  choose.disabled = true;
+  openidea.postMessage(JSON.stringify({ op: "choose-apk", seq: picker }));
 };
 refresh.onclick = scanDevices;
 form.onChange(show);

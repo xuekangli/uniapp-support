@@ -384,7 +384,7 @@ fn prepare_android_and_cancel() {
         mock.add_file(f, "{}");
     }
     mock.on_process(HX_NODE, |args, _| {
-        let stdout = if args.len() == 2 {
+        let stdout = if args == ["-"] {
             r#"{"devices":[{"name":"One","udid":"A"},{"name":"Two","udid":"B"}]}"#
         } else {
             "uni-app 编译器：test"
@@ -431,9 +431,9 @@ fn android_form_and_saved_device() {
         mock.add_file(path, "{}");
     }
     mock.set_setting("androidDevice", r#""B""#);
-    mock.on_process(HX_NODE, |args, _| {
-        let stdout = if args.len() == 2 {
-            assert!(args[1].contains("devices"));
+    mock.on_process(HX_NODE, |args, stdin| {
+        let stdout = if args == ["-"] {
+            assert!(stdin.unwrap().contains("devices"));
             r#"{"devices":[{"udid":"A","name":"MuMu","installed":true}]}"#
         } else {
             "uni-app 编译器：test"
@@ -497,6 +497,88 @@ fn android_form_and_saved_device() {
     let build: Value = serde_json::from_str(&build).unwrap();
     assert_eq!(build["args"].as_array().unwrap().len(), 7);
     assert!(!build["args"][1].as_str().unwrap().contains("PushResources"));
+}
+
+/// 真实走一遍文件选择、子项目扫描和自定义基座启动准备，防止不同工程之间误用 APK。
+#[test]
+fn android_custom_base_selection() {
+    use openidea_plugin::views::{ViewEvent, Views};
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-node"]);
+    for f in ["apps/demo/src/pages.json", "apps/demo/src/manifest.json"] {
+        mock.add_file(f, "{}");
+    }
+    let mut plugin = UniApp {
+        grants: vec!["process:hbuilderx-node".into()],
+        ..Default::default()
+    };
+    let ctx = mock.invocation();
+    let apk = "/project/我的 基座.apk";
+    mock.answer_next_prompt(Some(&[apk]));
+    plugin
+        .handle(
+            "target",
+            ViewEvent::Message(r#"{"op":"choose-apk","seq":7}"#.into()),
+            &ctx,
+        )
+        .unwrap();
+    let reply: Value = serde_json::from_str(&mock.view_messages().last().unwrap().1).unwrap();
+    assert_eq!(reply["apk"], apk);
+    mock.answer_next_prompt(None);
+    plugin
+        .handle(
+            "target",
+            ViewEvent::Message(r#"{"op":"choose-apk","seq":8}"#.into()),
+            &ctx,
+        )
+        .unwrap();
+    let cancelled: Value = serde_json::from_str(&mock.view_messages().last().unwrap().1).unwrap();
+    assert!(cancelled["apk"].is_null());
+    mock.on_process(HX_NODE, move |args, stdin| {
+        assert!(args.iter().all(|arg| arg.len() <= 4096));
+        let stdout = if let Some(script) = stdin {
+            assert!(script.contains("function androidPackage"));
+            assert!(!script.contains(apk));
+            assert_eq!(&args[..3], ["-", "/project/apps/demo", "cli"]);
+            if args.len() == 3 {
+                json!({"devices":[], "error":"未找到自定义基座"}).to_string()
+            } else {
+                assert_eq!(args[3],apk);
+                json!({"devices":[{"udid":"A","installed":true,"update":true}],"base":true,
+                    "custom":{"apk":apk,"packageName":"test.example","appid":"__UNI__DEMO","sha256":"abc"}}).to_string()
+            }
+        } else { "uni-app 编译器：test".to_string() };
+        Ok(openidea_plugin::ProcessOutput{status:Some(0),stdout,stderr:String::new()})
+    });
+    let params = json!({"uniTarget":"uni-android","androidDevice":"A","androidBase":"custom","androidApk":apk});
+    let mut request = params.clone();
+    request["op"] = json!("android-devices");
+    request["cwd"] = json!("apps/demo");
+    plugin
+        .handle("target", ViewEvent::Message(request.to_string()), &ctx)
+        .unwrap();
+    let scan: Value = serde_json::from_str(&mock.view_messages().last().unwrap().1).unwrap();
+    assert_eq!(scan["custom"]["packageName"], "test.example");
+    let mut snap = json!({"cwd":"apps/demo","params":params});
+    for answer in [false, true] {
+        mock.answer_next_prompt(if answer { Some(&["yes"]) } else { None });
+        let run = plugin
+            .run_command("prepare", &ctx, Some(&snap.to_string()))
+            .unwrap()
+            .unwrap();
+        let run: Value = serde_json::from_str(&run).unwrap();
+        if answer {
+            assert_eq!(run["args"][8], "install");
+            let config: Value = serde_json::from_str(run["args"][9].as_str().unwrap()).unwrap();
+            assert_eq!(config, scan["custom"]);
+        } else {
+            assert_eq!(run["args"].as_array().unwrap().len(), 7);
+        }
+    }
+    snap["params"]["androidApk"] = Value::Null;
+    let err = plugin
+        .run_command("prepare", &ctx, Some(&snap.to_string()))
+        .unwrap_err();
+    assert!(err.to_string().contains("未找到自定义基座"));
 }
 
 /// 缺依赖和缺脚本都应在宿主启动 npm 之前得到可操作的提示。
@@ -1541,7 +1623,7 @@ fn all_targets_are_standalone_with_only_node() {
     }
     mock.on_process(HX_NODE, |args, _| {
         assert!(args.iter().all(|a| a.len() <= 4096));
-        let stdout = if args.len() == 2 {
+        let stdout = if args == ["-"] {
             r#"{"devices":[]}"#
         } else {
             "uni-app 编译器：test"
