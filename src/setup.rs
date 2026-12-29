@@ -376,7 +376,7 @@ impl Views for UniApp {
 
     /// 将每次操作的结果送回发起操作的面板，避免依赖其他窗口的通知或选择器。
     fn handle(&mut self, view: &str, event: ViewEvent, ctx: &Invocation) -> Result<(), Error> {
-        if view != "environment" {
+        if !matches!(view, "environment" | "target") {
             return Err(Error::NotFound(view.into()));
         }
         let ViewEvent::Message(raw) = event else {
@@ -389,6 +389,14 @@ impl Views for UniApp {
                 .project()
                 .or_else(host::invoking_project)
                 .ok_or("请先打开 uni-app 项目。")?;
+            // 设备列表属于本机，不依赖当前编辑器或工作目录，也不触发安装和运行。
+            if view == "target" {
+                if request["op"] != "android-devices" {
+                    return Err(Error::Invalid("未知的运行配置操作".into()));
+                }
+                self.require_tool(HX_NODE, "读取 Android 设备")?;
+                return crate::scan_android(&project);
+            }
             // 面板首次加载时选工程，后续操作沿用这次选择，避免焦点变化导致检查其他工程。
             let layout = Layout::resolve(&project, ctx, request["cwd"].as_str())?;
             let mut programs = vec![];

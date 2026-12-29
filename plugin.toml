@@ -1,7 +1,7 @@
 id = "lixuekang.uniapp"
 name = "Uniapp Support"
 icon = "icon.svg"
-version = "0.2.2"
+version = "0.2.3"
 change-notes-file = "CHANGELOG.md"
 description = "在 OpenIDEA 中运行和构建 uni-app 项目，支持 H5、微信小程序、支付宝小程序和 Android，提供 Vue 声明、组件和页面跳转及代码片段。"
 authors = ["lixuekang"]
@@ -189,7 +189,7 @@ id = "target"
 label = "Uniapp Support"
 icon = "icon.svg"
 web = "web/run.html"
-height = 224
+height = 144
 matchConfigPrefix = "uni-"
 prepareCommand = "prepare"
 

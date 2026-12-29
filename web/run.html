@@ -1,37 +1,176 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><title>Uniapp Support 运行目标</title>
-<style>body{font:14px system-ui;color:inherit}select{font:inherit;margin-left:.5em}p{font-size:13px;line-height:1.5;margin:8px 0}</style>
-<label>运行目标<select id="target">
-<option value="uni-web">运行 H5</option><option value="uni-weixin">运行微信小程序</option><option value="uni-alipay">运行支付宝小程序</option><option value="uni-android">运行 Android</option>
-<option value="uni-build-web">构建 Web 静态文件</option><option value="uni-build-weixin">构建微信小程序代码</option><option value="uni-build-alipay">构建支付宝小程序代码</option><option value="uni-build-android">构建 Android 本地资源</option></select></label>
-<p>多项目工作区可用「工作目录」指定子工程，例如 <code>$PROJECT_DIR$/my-app</code>。CLI 工程选包含 package.json 的目录。</p>
-<p id="wechat" hidden>微信自动打开需要授权 <code>run.output</code>，并将 <code>process:wechat-cli</code> 绑定到微信开发者工具的 <code>cli.bat</code>（macOS 选 <code>cli</code>）。在「工具 → Uniapp Support：配置运行环境」点「检查微信运行环境」。</p>
-<p id="alipay" hidden>支付宝自动打开需要授权 <code>run.output</code>，并将 <code>process:alipay-cli</code> 绑定到支付宝开发者工具启动文件（macOS 为应用内 <code>Contents/MacOS/小程序开发者工具</code>）。开发者工具提示登录时再扫码。</p>
-<p id="obsolete" hidden>原运行目标已失效，请重新选择运行目标并保存。</p>
-<script>
-const wechat = document.getElementById("wechat");
-const alipay = document.getElementById("alipay");
-const field = document.getElementById("target");
-const form = openidea.runConfig;
-const obsolete = document.getElementById("obsolete");
-// 按选择的目标显示授权提示，旧配置保留未选中状态，等待用户明确选择。
-function updateHints() {
-  obsolete.hidden = field.selectedIndex >= 0;
-  wechat.hidden = field.value !== "uni-weixin";
-  alipay.hidden = field.value !== "uni-alipay";
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Uniapp Support 运行配置</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--openidea-fg); font: var(--openidea-font-size, 13px) var(--openidea-font-ui, system-ui); }
+main { --label: 77px; padding: 6px 2px 8px; }
+.row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); align-items: center; }
+label { color: var(--openidea-fg); }
+.control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.choice { position: relative; flex: 1; min-width: 0; }
+.choice::after {
+  content: ""; position: absolute; right: 12px; top: calc(50% - 5px);
+  width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: rotate(45deg); pointer-events: none;
 }
-// 自动配置采用检测到的目标，新建的空白配置才默认使用 H5。
+select, button {
+  height: 30px; border: 1px solid var(--openidea-border); border-radius: 4px;
+  color: inherit; font: inherit; background: var(--openidea-bg-input, var(--openidea-bg)); cursor: pointer;
+}
+select { display: block; width: 100%; padding: 0 30px 0 9px; appearance: none; text-overflow: ellipsis; }
+option { background: var(--openidea-bg-elevated, var(--openidea-bg)); color: var(--openidea-fg); }
+button { display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; background: var(--openidea-bg-elevated); }
+button:hover:enabled { background: var(--openidea-bg-hover); }
+select:hover:enabled, button:hover:enabled { border-color: var(--openidea-fg-muted); }
+:focus-visible { outline: 2px solid var(--openidea-focus-ring, var(--openidea-accent)); outline-offset: 0; }
+:disabled { opacity: .65; cursor: wait; }
+#android { margin-top: 10px; }
+p { margin: 7px 0 0 var(--label); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; color: color-mix(in srgb, var(--openidea-fg) 58%, var(--openidea-fg-muted)); }
+code { font-family: var(--openidea-font-mono, monospace); }
+#status { display: flex; align-items: baseline; gap: 7px; }
+#status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--openidea-fg-muted); }
+#status[data-state="online"]::before { background: var(--openidea-success); }
+#status[data-state="warning"]::before { background: var(--openidea-warning); }
+#obsolete { color: var(--openidea-danger); }
+@media (max-width: 350px) {
+  main { --label: 0px; }
+  .row { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+}
+</style>
+<main>
+  <div class="row">
+    <label for="target">运行目标</label>
+    <div class="choice">
+      <select id="target">
+        <option value="uni-web">运行 H5</option>
+        <option value="uni-weixin">运行微信小程序</option>
+        <option value="uni-alipay">运行支付宝小程序</option>
+        <option value="uni-android">运行 Android</option>
+        <option value="uni-build-web">构建 Web 静态文件</option>
+        <option value="uni-build-weixin">构建微信小程序代码</option>
+        <option value="uni-build-alipay">构建支付宝小程序代码</option>
+        <option value="uni-build-android">构建 Android 本地资源</option>
+      </select>
+    </div>
+  </div>
+  <section id="android" hidden>
+    <div class="row">
+      <label for="device">目标设备</label>
+      <div class="control">
+        <div class="choice"><select id="device" aria-describedby="status"></select></div>
+        <button id="refresh" type="button">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2v4h-4M2 14v-4h4M13.5 6A5.8 5.8 0 0 0 3 4.8M2.5 10A5.8 5.8 0 0 0 13 11.2"/>
+          </svg>刷新
+        </button>
+      </div>
+    </div>
+    <p id="status" role="status"></p>
+  </section>
+  <p id="build" hidden>仅生成 Android 本地打包资源，无需连接设备。</p>
+  <p id="wechat" hidden>自动打开微信开发者工具需授权 <code>run.output</code> 和 <code>process:wechat-cli</code>。请在「配置运行环境」中检查微信工具路径（Windows 选 <code>cli.bat</code>，macOS 选 <code>cli</code>）。</p>
+  <p id="alipay" hidden>自动打开支付宝开发者工具需授权 <code>run.output</code> 和 <code>process:alipay-cli</code>，并绑定启动文件（macOS 选 <code>Contents/MacOS/小程序开发者工具</code>）。按开发者工具提示扫码登录。</p>
+  <p id="obsolete" role="alert" hidden>原运行目标已失效，请重新选择并保存。</p>
+  <p title="子工程路径示例：$PROJECT_DIR$/my-app">多项目请将工作目录设为子工程根目录，CLI 工程选含 <code>package.json</code> 的目录。</p>
+</main>
+<script>
+const form = openidea.runConfig;
+const field = document.getElementById("target");
+const android = document.getElementById("android");
+const device = document.getElementById("device");
+const refresh = document.getElementById("refresh");
+const info = document.getElementById("status");
+let selected, scan, pending, timer;
+
+// 保留断开的设备以及全局偏好，刷新列表本身不会改写用户的配置。
+function renderDevices() {
+  const { devices = [], preferred, error, message } = scan || {};
+  const options = [new Option("每次运行时选择", "-pick")];
+  if (preferred || message) options.unshift(new Option(preferred ? "默认设备 · " + preferred : "使用高级设置", ""));
+  for (const item of devices) {
+    const label = item.name && item.name !== item.udid ? item.name + " · " + item.udid : item.udid;
+    options.push(new Option(label, item.udid));
+  }
+  const serial = selected === "-pick" ? "" : selected || preferred;
+  const current = devices.find(item => item.udid === serial);
+  if (selected && selected !== "-pick" && !current) {
+    options.push(new Option(selected + (pending ? "" : "（未连接）"), selected));
+  }
+  device.replaceChildren(...options);
+  device.value = selected || options[0].value;
+  refresh.disabled = device.disabled = !!pending;
+  info.dataset.state = pending ? "" : (serial ? current : devices.length) ? "online" : "warning";
+  if (pending) info.textContent = "正在查找手机和模拟器…";
+  else if (message) info.textContent = message;
+  else if (!devices.length && error) info.textContent = error;
+  else if (serial && !current) info.textContent = "指定设备未连接，请连接后刷新或重新选择。";
+  else if (!devices.length) info.textContent = "未找到设备。请启动模拟器或允许 USB 调试，然后刷新。";
+  else if (!current) info.textContent = "已连接 " + devices.length + " 台设备，启动时请选择运行设备。";
+  else info.textContent = current.installed ? "设备已连接，标准基座已安装。" :
+    scan.base ? "设备已连接，首次运行时将询问是否安装标准基座。" : "缺少标准基座，请检查 HBuilderX 真机运行扩展。";
+}
+
+// 多个编辑器可能同时收到视图消息，仅接收当前页面最后一次扫描的结果。
+function scanDevices() {
+  clearTimeout(timer);
+  pending = crypto.getRandomValues(new Uint32Array(3)).join("-");
+  renderDevices();
+  timer = setTimeout(() => {
+    pending = null;
+    scan = { message: "设备扫描超时，请检查运行环境后刷新。" };
+    renderDevices();
+  }, 15000);
+  openidea.postMessage(JSON.stringify({ op: "android-devices", seq: pending }));
+}
+
+openidea.onMessage(raw => {
+  const reply = JSON.parse(raw);
+  if (!pending || reply.seq !== pending) return;
+  clearTimeout(timer);
+  pending = null;
+  scan = reply;
+  renderDevices();
+});
+
+// 仅进入 Android 运行目标时扫描，编辑工作目录或刷新表单时复用现有列表。
+function updateHints() {
+  document.getElementById("obsolete").hidden = field.selectedIndex >= 0;
+  document.getElementById("wechat").hidden = field.value !== "uni-weixin";
+  document.getElementById("alipay").hidden = field.value !== "uni-alipay";
+  document.getElementById("build").hidden = field.value !== "uni-build-android";
+  const entering = android.hidden;
+  android.hidden = field.value !== "uni-android";
+  if (!android.hidden) {
+    if (entering) scanDevices();
+    else renderDevices();
+  }
+}
+
+// 检测项从 ID 还原平台；旧配置的失效目标必须保留未选中状态。
 function show(config) {
   const detected = config.id?.split(":").pop()?.replace(/-script$/, "");
   field.value = config.params?.uniTarget || (detected?.startsWith("uni-") ? detected : "uni-web");
+  selected = config.params?.androidDevice || "";
   updateHints();
 }
-form.onChange(show);
-Promise.resolve(form.get()).then(show);
-// 仅修改目标，保留宿主的工作目录和其他参数。
-field.onchange = async () => {
+
+// 宿主按字段合并 params，切换目标不覆盖设备或其他自定义参数。
+field.onchange = () => {
   updateHints();
-  const config = await form.get();
-  form.patch({params: {...config.params, uniTarget: field.value}});
+  form.patch({ params: { uniTarget: field.value } });
 };
-</script></html>
+device.onchange = () => {
+  selected = device.value;
+  renderDevices();
+  // 自动检测项保存为用户配置后 ID 可能变化，同步保存平台以免回退到 H5。
+  form.patch({ params: { uniTarget: field.value, androidDevice: selected || null } });
+};
+refresh.onclick = scanDevices;
+form.onChange(show);
+form.get().then(show);
+// 随内容调整嵌入高度，避免固定高度造成大块留白或遮住状态提示。
+new ResizeObserver(([entry]) => form.setHeight(Math.ceil(entry.target.offsetHeight))).observe(document.querySelector("main"));
+</script>
+</html>

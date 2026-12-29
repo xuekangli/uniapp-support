@@ -321,15 +321,18 @@ fn cli_matrix() {
     );
 }
 
-/// 没有设备时只监听编译，单设备自动选中。
+/// 没有设备时只监听编译，单设备仍需选择，取消不会启动应用。
 #[test]
 fn device_selection() {
-    let _mock = MockHost::install();
-    assert_eq!(android_device(r#"{"devices":[]}"#).unwrap(), None);
-    assert!(android_device("invalid").is_err());
+    let mock = MockHost::install();
+    assert_eq!(android_device(&json!({"devices":[]}), None).unwrap(), None);
+    assert!(android_device(&Value::Null, None).is_err());
+    let scan = json!({"devices":[{"name":"Pixel","udid":"emulator-5554"}]});
+    mock.answer_next_prompt(None);
+    assert_eq!(android_device(&scan, None), Err(Error::Cancelled));
+    mock.answer_next_prompt(Some(&["emulator-5554"]));
     assert_eq!(
-        android_device(r#"{"success":true,"devices":[{"name":"Pixel","udid":"emulator-5554"}]}"#)
-            .unwrap(),
+        android_device(&scan, None).unwrap(),
         Some(("emulator-5554".into(), false))
     );
 }
@@ -417,6 +420,83 @@ fn prepare_android_and_cancel() {
         plugin.run_command("prepare", &mock.invocation(), Some(snap)),
         Err(Error::Cancelled)
     );
+}
+
+/// 从配置页刷新到启动均使用内置 Node；固定设备必须复查，构建不得扫描或注入同步代码。
+#[test]
+fn android_form_and_saved_device() {
+    use openidea_plugin::views::{ViewEvent, Views};
+    let mock = MockHost::install().with_capabilities(&["project.read", "process:hbuilderx-node"]);
+    for path in ["App.vue", "pages.json", "manifest.json"] {
+        mock.add_file(path, "{}");
+    }
+    mock.set_setting("androidDevice", r#""B""#);
+    mock.on_process(HX_NODE, |args, _| {
+        let stdout = if args.len() == 2 {
+            assert!(args[1].contains("devices"));
+            r#"{"devices":[{"udid":"A","name":"MuMu","installed":true}]}"#
+        } else {
+            "uni-app 编译器：test"
+        };
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: stdout.into(),
+            stderr: String::new(),
+        })
+    });
+    let mut plugin = UniApp::default();
+    let ctx = mock.invocation();
+    let request = r#"{"op":"android-devices","seq":"s1"}"#;
+    plugin
+        .handle("target", ViewEvent::Message(request.into()), &ctx)
+        .unwrap();
+    assert!(
+        mock.view_messages()
+            .last()
+            .unwrap()
+            .1
+            .contains("process:hbuilderx-node")
+    );
+    plugin.grants.push("process:hbuilderx-node".into());
+    plugin
+        .handle("target", ViewEvent::Message(request.into()), &ctx)
+        .unwrap();
+    let (view, reply) = mock.view_messages().pop().unwrap();
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(view, "target");
+    assert_eq!(reply["seq"], "s1");
+    assert_eq!(reply["devices"][0]["name"], "MuMu");
+    assert_eq!(reply["preferred"], "B");
+    let mut snap = json!({"id":"plugin:lixuekang.uniapp:uni-android","detected":true,"params":{"androidDevice":"A"}});
+    let run = plugin
+        .run_command("prepare", &ctx, Some(&snap.to_string()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&run).unwrap()["args"][7], "A");
+    snap["params"]["androidDevice"] = json!("lost");
+    assert!(
+        plugin
+            .run_command("prepare", &ctx, Some(&snap.to_string()))
+            .unwrap_err()
+            .to_string()
+            .contains("lost")
+    );
+    mock.on_process(HX_NODE, |args, _| {
+        assert!(args.len() > 2, "构建时不应扫描设备");
+        Ok(openidea_plugin::ProcessOutput {
+            status: Some(0),
+            stdout: "uni-app 编译器：test".into(),
+            stderr: String::new(),
+        })
+    });
+    snap["params"]["uniTarget"] = json!("uni-build-android");
+    let build = plugin
+        .run_command("prepare", &ctx, Some(&snap.to_string()))
+        .unwrap()
+        .unwrap();
+    let build: Value = serde_json::from_str(&build).unwrap();
+    assert_eq!(build["args"].as_array().unwrap().len(), 7);
+    assert!(!build["args"][1].as_str().unwrap().contains("PushResources"));
 }
 
 /// 缺依赖和缺脚本都应在宿主启动 npm 之前得到可操作的提示。
@@ -529,12 +609,19 @@ fn settings_page_controls_runtime() {
             .unwrap(),
         ("npm".into(), vec!["run".into(), "dev:h5".into()])
     );
-    let devices = r#"{"success":true,"devices":[{"udid":"A"},{"udid":"B"}]}"#;
-    mock.set_setting("androidDevice", r#""B""#);
-    assert_eq!(android_device(devices).unwrap(), Some(("B".into(), false)));
-    mock.set_setting("androidDevice", r#""missing""#);
+    let scan = json!({"devices":[{"udid":"A"},{"udid":"B"}],"preferred":"B"});
+    assert_eq!(
+        android_device(&scan, None).unwrap(),
+        Some(("B".into(), false))
+    );
+    assert_eq!(
+        android_device(&scan, Some("A")).unwrap(),
+        Some(("A".into(), false))
+    );
+    mock.answer_next_prompt(None);
+    assert_eq!(android_device(&scan, Some("-pick")), Err(Error::Cancelled));
     assert!(
-        android_device(devices)
+        android_device(&scan, Some("missing"))
             .unwrap_err()
             .to_string()
             .contains("未连接")
@@ -1597,12 +1684,15 @@ fn wechat_opens_once_on_matching_success_and_unsubscribes() {
 #[test]
 fn android_base_install_requires_confirmation() {
     let mock = MockHost::install();
-    let devices = r#"{"base":true,"devices":[{"udid":"emulator-5554","installed":false}]}"#;
+    let devices = json!({"base":true,"devices":[{"udid":"emulator-5554","installed":false}]});
     mock.answer_next_prompt(None);
-    assert_eq!(android_device(devices).unwrap(), None);
+    assert_eq!(
+        android_device(&devices, Some("emulator-5554")).unwrap(),
+        None
+    );
     mock.answer_next_prompt(Some(&["yes"]));
     assert_eq!(
-        android_device(devices).unwrap(),
+        android_device(&devices, Some("emulator-5554")).unwrap(),
         Some(("emulator-5554".into(), true))
     );
 }

@@ -32,8 +32,8 @@
     },
     "androidDevice": {
       "type": "string",
-      "title": "每次都运行到同一台安卓设备（可留空）",
-      "description": "通常留空。只连一台手机或模拟器时会自动选中，连接多台时会让你选。要固定一台才填写它的设备序列号。",
+      "title": "默认 Android 设备序列号（可留空）",
+      "description": "留空时每次运行都会询问。可在「运行 Android」配置中单独选择设备，优先使用该配置。",
       "default": ""
     }
   }

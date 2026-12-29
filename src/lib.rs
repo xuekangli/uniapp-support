@@ -418,10 +418,31 @@ impl RunConfigurations for UniApp {
     }
 }
 
-/// 通过已授权的内置 Node 调用配套 ADB。ADB 不可用时仍保留资源监听。
-fn android_device(raw: &str) -> Result<Option<(String, bool)>, Error> {
-    let data: Value = serde_json::from_str(raw.trim())
+/// 配置页和启动前使用相同的 ADB。每次启动都重新扫描，防止已保存的设备断开后误投其他设备。
+fn scan_android(project: &Project) -> Result<Value, Error> {
+    let scan = project.run_process(
+        HX_NODE,
+        &["-e".into(), include_str!("android-devices.cjs").into()],
+        None,
+    )?;
+    if scan.status != Some(0) {
+        return Err(format!("Android 设备检查失败：{}", scan.stderr.trim()).into());
+    }
+    let mut data: Value = serde_json::from_str(scan.stdout.trim())
         .map_err(|_| Error::Invalid("无法解析 Android 设备列表。".into()))?;
+    if !data["devices"].is_array() {
+        return Err("ADB 返回了无效设备列表。".into());
+    }
+    data["preferred"] = json!(
+        host::setting_string("androidDevice")
+            .unwrap_or_default()
+            .trim()
+    );
+    Ok(data)
+}
+
+/// 当前配置优先于高级设置。未指定设备时，即便只有一台也让用户确认目标。
+fn android_device(data: &Value, selected: Option<&str>) -> Result<Option<(String, bool)>, Error> {
     let devices = data["devices"]
         .as_array()
         .ok_or("ADB 返回了无效设备列表。")?;
@@ -432,14 +453,18 @@ fn android_device(raw: &str) -> Result<Option<(String, bool)>, Error> {
             Some(PickItem::new(key, d["name"].as_str().unwrap_or(key)).description(key))
         })
         .collect();
-    let preferred = host::setting_string("androidDevice").unwrap_or_default();
-    let serial = if !preferred.trim().is_empty() {
+    // ADB 序列号不能以短横线开头，-pick 表示本配置每次询问，覆盖全局偏好。
+    let preferred = selected
+        .or_else(|| data["preferred"].as_str())
+        .unwrap_or("")
+        .trim();
+    let serial = if !preferred.is_empty() && preferred != "-pick" {
         items
             .iter()
-            .find(|device| device.key == preferred.trim())
+            .find(|device| device.key == preferred)
             .ok_or_else(|| {
                 format!(
-                    "首选 Android 设备 {preferred} 未连接。请连接设备或清空高级设置中的序列号。"
+                    "Android 设备 {preferred} 未连接。请连接设备，或在运行配置中刷新并重新选择。"
                 )
             })?
             .key
@@ -457,7 +482,6 @@ fn android_device(raw: &str) -> Result<Option<(String, bool)>, Error> {
                 );
                 return Ok(None);
             }
-            [only] => only.key.clone(),
             _ => host::pick("选择 Android 设备", &items)?.ok_or(Error::Cancelled)?,
         }
     };
@@ -699,15 +723,9 @@ impl Plugin for UniApp {
             setup::check_compiler(&project, &args)
                 .map_err(|error| setup::permission_tip(error.to_string()))?;
             if target == "uni-android" {
-                let scan = project.run_process(
-                    HX_NODE,
-                    &["-e".into(), include_str!("android-devices.cjs").into()],
-                    None,
-                )?;
-                if scan.status != Some(0) {
-                    return Err(format!("Android 设备检查失败：{}", scan.stderr.trim()).into());
-                }
-                if let Some((serial, install)) = android_device(&scan.stdout)? {
+                let scan = scan_android(&project)?;
+                let selected = snap["params"]["androidDevice"].as_str();
+                if let Some((serial, install)) = android_device(&scan, selected)? {
                     // 设备参数独立传递，脚本始终来自签名包，绝不拼接项目输入。
                     args[1].push_str(include_str!("android-sync.cjs"));
                     args.push(serial);

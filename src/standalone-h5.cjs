@@ -42,7 +42,14 @@ if (target === 'uni-alipay') {
   console.log('[uni-app] 支付宝小程序编译和监听日志显示在此处。页面 console.log 请在支付宝开发者工具的调试器中查看。')
 }
 // 仅选择了设备的 Android 运行会由插件附加基座同步代码。
-if (target === 'uni-android' && device) watchAndroid(device, install === 'install')
+if (target === 'uni-android') {
+  if (device) {
+    console.log('[Android] 目标设备 ' + device)
+    watchAndroid(device, install === 'install')
+  } else {
+    console.log('[Android] 仅监听编译，未同步到设备。连接设备并确认基座后请重新运行。')
+  }
+}
 // Vue 2 从环境变量读取平台，Vue 3 的 CLI 还会从命令行重新解析平台。
 process.argv = [process.execPath, entry]
 if (vue3) {
